@@ -71,4 +71,4 @@ jobs:
           working-directory: android
           script: |
             chmod +x gradlew
-            ./gradlew connectedDebugAndroidTest -PemulatorAbi=x86_64 --no-daemon --console=plain > test.log 2>&1 || (grep -E "FAILED|AssertionError|Exception|error:|What went wrong|^> |Tests on|unexpected" test.log | head -40 | while IFS= read -r line; do echo "::error::$line"; done; exit 1)
+            ./gradlew connectedDebugAndroidTest -PemulatorAbi=x86_64 --no-daemon --console=plain > test.log 2>&1 || (grep -E -A3 "FAILED|AssertionError|Exception|error:|What went wrong|Tests on|unexpected|INSTRUMENTATION|Unable|No such|denied" test.log | grep -v -E "^> (Task|Configure)|^--$" | cut -c1-300 | head -9 | while IFS= read -r line; do echo "::error::$line"; done; exit 1)
