@@ -41,3 +41,34 @@ jobs:
           name: omnifetch-android
           if-no-files-found: error
           path: OmniFetch-*-android.apk
+
+  # Starts the app on an emulator and runs the bundled download engine once.
+  smoke-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - run: npm run android:sync
+      - name: Enable hardware acceleration for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          disable-animations: true
+          working-directory: android
+          script: |
+            chmod +x gradlew
+            ./gradlew connectedDebugAndroidTest -PemulatorAbi=x86_64 --no-daemon --console=plain > test.log 2>&1 || (grep -E "FAILED|AssertionError|Exception|error:|What went wrong|^> |Tests on|unexpected" test.log | head -40 | while IFS= read -r line; do echo "::error::$line"; done; exit 1)
