@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">OmniFetch</string>
+    <string name="title_activity_main">OmniFetch</string>
+    <string name="package_name">app.omnifetch.mobile</string>
+    <string name="custom_url_scheme">app.omnifetch.mobile</string>
+</resources>

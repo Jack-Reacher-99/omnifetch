@@ -70,7 +70,7 @@ export function Progress({ value, tone = 'accent' }: { value: number; tone?: 'ac
 
 export function PageHeader(props: { title: string; subtitle: string; right?: ReactNode }) {
   return (
-    <div className="mb-5 flex items-end justify-between gap-4">
+    <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">{props.title}</h1>
         <p className="mt-1 text-mute">{props.subtitle}</p>

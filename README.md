@@ -1,6 +1,6 @@
 # OmniFetch
 
-A free, open-source desktop app that downloads video and audio from the web, trims and splits media, and converts files between formats. Windows, macOS and Linux.
+A free, open-source app that downloads video and audio from the web, trims and splits media, and converts files between formats. Windows, macOS and Linux, plus an Android app for downloading.
 
 Everything runs on your own computer. No account, no ads, no uploads.
 
@@ -26,6 +26,12 @@ Everything runs on your own computer. No account, no ads, no uploads.
 - Merge images and PDFs into one PDF.
 - With the free [LibreOffice](https://www.libreoffice.org) installed, also DOC, ODT, RTF, EPUB, XLS, ODS, PPT, PPTX and ODP.
 
+**Android**
+- Download video (MP4, MKV, WEBM) and audio (MP3, M4A, OPUS, OGG, FLAC, WAV, AAC, ALAC) with the same quality, subtitle and trim options.
+- Share a link to OmniFetch from YouTube, a browser or any other app.
+- Files are saved to `Downloads/OmniFetch`. Requires Android 7 or newer.
+- Trim & Split and Convert are desktop-only for now. Keep the app open while a download is running.
+
 ### Good to know
 
 - PDF → Word extracts the text, headings and page breaks. Complex layouts, tables and images are not reproduced, and scanned PDFs have no text to extract (convert those to images instead).
@@ -41,6 +47,7 @@ Download the installer for your system from the **Releases** page of this reposi
 | Windows | `OmniFetch-Setup-<version>-x64.exe` (installer) or `OmniFetch-Portable-<version>-x64.exe` |
 | macOS (Apple silicon) | `OmniFetch-<version>-mac-arm64.dmg` |
 | Linux | `.AppImage` or `.deb` |
+| Android | `OmniFetch-<version>-android.apk` (allow "install unknown apps" when asked) |
 
 The builds are not code-signed, so Windows SmartScreen and macOS Gatekeeper will warn on first launch. On Windows choose **More info → Run anyway**; on macOS right-click the app and choose **Open**.
 
@@ -58,6 +65,18 @@ npm run fetch-binaries
 
 ```bash
 npm run dev
+```
+
+### Android
+
+Requires the Android SDK and JDK 21. The web interface is shared with the desktop app; the native side lives in `android/`.
+
+```bash
+npm run android:sync
+```
+
+```bash
+cd android && ./gradlew assembleDebug
 ```
 
 To produce installers for the system you are on (output in `release/`):
@@ -99,7 +118,9 @@ scripts         Collects the bundled command-line engines
 
 ## Roadmap
 
-- Android app
+- Trim, split and convert on Android
+- Background downloads on Android
+- Signed Android releases (the APK is currently debug-signed, so updating means reinstalling)
 - Automatic app updates
 - Intel Mac build
 - OCR for scanned PDFs

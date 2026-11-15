@@ -7,6 +7,9 @@ declare global {
   }
 }
 
+/** True inside the Android app, where only downloading is available. */
+export const isMobile = () => window.api.util.platform === 'android'
+
 export type Page = 'download' | 'split' | 'convert' | 'activity' | 'settings'
 
 interface Toast {
@@ -21,6 +24,8 @@ interface State {
   settings: Settings | null
   engine: EngineStatus | null
   toasts: Toast[]
+  /** Text another app shared to OmniFetch (Android). */
+  shared: string | null
   go(page: Page): void
   init(): Promise<void>
   saveSettings(patch: Partial<Settings>): Promise<void>
@@ -36,6 +41,7 @@ export const useStore = create<State>((set, get) => ({
   settings: null,
   engine: null,
   toasts: [],
+  shared: null,
   go: (page) => set({ page }),
   async init() {
     window.api.jobs.onUpdate((jobs) => set({ jobs }))

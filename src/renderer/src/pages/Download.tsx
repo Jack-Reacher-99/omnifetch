@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, ArrowDownToLine, ClipboardPaste, Clock, FolderOpen, Link2, ListVideo, Loader2, Music, Search, User, Video, X } from 'lucide-react'
 import type { DownloadRequest, MediaInfo } from '@shared/types'
 import { AUDIO_BITRATES, DOWNLOAD_AUDIO_FORMATS, QUALITIES, VIDEO_FORMATS, fmtTime, parseTime } from '@shared/formats'
-import { errText, useStore } from '../store'
+import { NATIVE_AUDIO_FORMATS, NATIVE_VIDEO_FORMATS } from '@shared/ytdlp'
+import { errText, isMobile, useStore } from '../store'
 import { Field, PageHeader, Segmented } from '../components/ui'
 import { JobRow } from '../components/JobRow'
 
@@ -10,7 +11,10 @@ const urlsIn = (text: string) => [...new Set(text.split(/\s+/).filter((t) => /^h
 const VIDEO_DL = VIDEO_FORMATS.filter((f) => f !== 'gif')
 
 export default function Download() {
-  const { engine, jobs, settings, go, toast, refreshEngine } = useStore()
+  const { engine, jobs, settings, go, toast, refreshEngine, shared } = useStore()
+  const mobile = isMobile()
+  const videoFormats = mobile ? NATIVE_VIDEO_FORMATS : VIDEO_DL
+  const audioFormats = mobile ? NATIVE_AUDIO_FORMATS : DOWNLOAD_AUDIO_FORMATS
   const [text, setText] = useState('')
   const [info, setInfo] = useState<MediaInfo | null>(null)
   const [busy, setBusy] = useState(false)
@@ -67,8 +71,8 @@ export default function Download() {
     }
   }
 
-  function paste() {
-    const clip = window.api.util.clipboard().trim()
+  async function paste() {
+    const clip = (await window.api.util.clipboard()).trim()
     if (!clip) return
     setText(clip)
     void fetchInfo(clip)
@@ -119,12 +123,23 @@ export default function Download() {
     }
   }
 
+  // A link shared from another app (Android "Share" menu) is loaded straight away.
+  useEffect(() => {
+    if (!shared) return
+    useStore.setState({ shared: null })
+    const link = urlsIn(shared)[0]
+    if (!link) return
+    setText(link)
+    void fetchInfo(link)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shared])
+
   const ready = batch || !!info
   const count = batch ? urls.length : info?.entries ? picked.size : 1
 
   return (
     <div>
-      <PageHeader title="Download" subtitle="Paste a link from YouTube, Facebook, Instagram, TikTok, X and 1,000+ other sites." />
+      <PageHeader title="Download" subtitle={mobile ? 'Paste or share a link from YouTube, Facebook, Instagram, TikTok and 1,000+ other sites.' : 'Paste a link from YouTube, Facebook, Instagram, TikTok, X and 1,000+ other sites.'} />
 
       {engine && !engine.ytdlp && (
         <div className="card mb-4 flex items-center gap-3 border-accent/40 p-4">
@@ -140,8 +155,8 @@ export default function Download() {
       )}
 
       <div className="card p-4">
-        <div className="flex gap-2">
-          <div className="relative flex-1">
+        <div className="flex flex-wrap gap-2">
+          <div className="relative min-w-full flex-1 md:min-w-0">
             <Link2 className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-mute" />
             <textarea
               value={text}
@@ -171,9 +186,9 @@ export default function Download() {
               </button>
             )}
           </div>
-          <button className="btn-soft !h-10" onClick={paste}><ClipboardPaste className="h-4 w-4" /> Paste</button>
+          <button className="btn-soft !h-10 flex-1 md:flex-none" onClick={paste}><ClipboardPaste className="h-4 w-4" /> Paste</button>
           {!batch && (
-            <button className="btn-primary !h-10" disabled={busy || !urls.length} onClick={() => fetchInfo()}>
+            <button className="btn-primary !h-10 flex-1 md:flex-none" disabled={busy || !urls.length} onClick={() => fetchInfo()}>
               {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />} Fetch
             </button>
           )}
@@ -184,11 +199,11 @@ export default function Download() {
 
       {info && (
         <div className="card fade-in mt-4 overflow-hidden">
-          <div className="flex gap-4 p-4">
+          <div className="flex gap-3 p-4 md:gap-4">
             {info.thumbnail ? (
-              <img src={info.thumbnail} alt="" className="h-24 w-40 shrink-0 rounded-xl bg-raised object-cover" />
+              <img src={info.thumbnail} alt="" className="h-16 w-28 shrink-0 rounded-xl bg-raised object-cover md:h-24 md:w-40" />
             ) : (
-              <div className="grid h-24 w-40 shrink-0 place-items-center rounded-xl bg-raised text-mute"><Video className="h-8 w-8" /></div>
+              <div className="grid h-16 w-28 shrink-0 place-items-center rounded-xl bg-raised text-mute md:h-24 md:w-40"><Video className="h-8 w-8" /></div>
             )}
             <div className="min-w-0 flex-1">
               <p className="line-clamp-2 select-text text-base font-semibold leading-snug">{info.title}</p>
@@ -242,16 +257,20 @@ export default function Download() {
                 { value: 'audio' as const, label: <><Music className="h-4 w-4" /> Audio</> }
               ]}
             />
-            <button className="btn-ghost max-w-[50%]" title="Choose where to save" onClick={async () => { const f = await window.api.dialog.pickFolder(); if (f) setFolder(f) }}>
-              <FolderOpen className="h-4 w-4 shrink-0" /> <span className="truncate">{folder || settings?.outputDir}</span>
-            </button>
+            {mobile ? (
+              <span className="flex min-w-0 items-center gap-1.5 text-xs text-mute"><FolderOpen className="h-4 w-4 shrink-0" /> <span className="truncate">{settings?.outputDir}</span></span>
+            ) : (
+              <button className="btn-ghost max-w-[50%]" title="Choose where to save" onClick={async () => { const f = await window.api.dialog.pickFolder(); if (f) setFolder(f) }}>
+                <FolderOpen className="h-4 w-4 shrink-0" /> <span className="truncate">{folder || settings?.outputDir}</span>
+              </button>
+            )}
           </div>
-          <div className="grid grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
             {effMode === 'video' ? (
               <>
                 <Field label="Format">
                   <select className="field" value={vFormat} onChange={(e) => setVFormat(e.target.value)}>
-                    {VIDEO_DL.map((f) => <option key={f} value={f}>{f.toUpperCase()}</option>)}
+                    {videoFormats.map((f) => <option key={f} value={f}>{f.toUpperCase()}</option>)}
                   </select>
                 </Field>
                 <Field label="Quality">
@@ -274,7 +293,7 @@ export default function Download() {
               <>
                 <Field label="Format">
                   <select className="field" value={aFormat} onChange={(e) => setAFormat(e.target.value)}>
-                    {DOWNLOAD_AUDIO_FORMATS.map((f) => <option key={f} value={f}>{f.toUpperCase()}</option>)}
+                    {audioFormats.map((f) => <option key={f} value={f}>{f.toUpperCase()}</option>)}
                   </select>
                 </Field>
                 <Field label="Bitrate">
@@ -282,7 +301,7 @@ export default function Download() {
                     {AUDIO_BITRATES.map((b) => <option key={b.value} value={b.value}>{b.label}</option>)}
                   </select>
                 </Field>
-                <div className="col-span-2" />
+                <div className="col-span-2 hidden md:block" />
               </>
             )}
             <Field label="Trim start (optional)">
@@ -292,7 +311,7 @@ export default function Download() {
               <input className="field" value={end} onChange={(e) => setEnd(e.target.value)} placeholder={info?.duration ? fmtTime(Math.round(info.duration)) : 'end'} />
             </Field>
             <div className="col-span-2 flex items-end justify-end">
-              <button className="btn-primary !h-10 px-6" disabled={!engine?.ytdlp || count === 0} onClick={download}>
+              <button className="btn-primary !h-10 w-full px-6 md:w-auto" disabled={!engine?.ytdlp || count === 0} onClick={download}>
                 <ArrowDownToLine className="h-4 w-4" /> Download{count > 1 ? ` ${count} items` : ''}
               </button>
             </div>

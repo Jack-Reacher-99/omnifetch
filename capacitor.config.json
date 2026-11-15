@@ -1,0 +1,6 @@
+{
+  "appId": "app.omnifetch.mobile",
+  "appName": "OmniFetch",
+  "webDir": "dist-mobile",
+  "android": { "path": "android" }
+}

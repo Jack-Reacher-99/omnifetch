@@ -13,9 +13,14 @@
     "start": "electron-vite preview",
     "fetch-binaries": "node scripts/fetch-binaries.mjs",
     "dist": "npm run fetch-binaries && npm run build && electron-builder --publish never",
-    "postinstall": "node scripts/fetch-binaries.mjs --no-ytdlp"
+    "postinstall": "node scripts/fetch-binaries.mjs --no-ytdlp",
+    "build:mobile": "vite build --config vite.mobile.config.ts",
+    "android:sync": "npm run build:mobile && cap sync android"
   },
   "devDependencies": {
+    "@capacitor/android": "^8.6.2",
+    "@capacitor/cli": "^8.6.2",
+    "@capacitor/core": "^8.6.2",
     "@types/js-yaml": "^4.0.9",
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",

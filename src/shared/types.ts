@@ -14,6 +14,8 @@ export interface Job {
   speed?: string
   eta?: string
   outputs: string[]
+  /** Display names for outputs when they are not plain file paths (Android). */
+  outputNames?: string[]
   error?: string
   createdAt: number
   finishedAt?: number
@@ -170,5 +172,5 @@ export interface Api {
     clearFinished(): void
     onUpdate(cb: (jobs: Job[]) => void): () => void
   }
-  util: { pathForFile(f: File): string; clipboard(): string; mediaUrl(p: string): string; platform: string; version: string }
+  util: { pathForFile(f: File): string; clipboard(): Promise<string>; mediaUrl(p: string): string; platform: string; version: string }
 }

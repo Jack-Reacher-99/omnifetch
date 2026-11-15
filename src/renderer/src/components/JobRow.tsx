@@ -36,7 +36,7 @@ export function JobRow({ job, compact }: { job: Job; compact?: boolean }) {
         {job.status === 'done' && (
           <p className="mt-1 flex items-center gap-1 truncate text-xs text-ok">
             <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-            <span className="truncate">{job.outputs.length > 1 ? `${job.outputs.length} files saved` : first?.split(/[\\/]/).pop()}</span>
+            <span className="truncate">{job.outputs.length > 1 ? `${job.outputs.length} files saved` : (job.outputNames?.[0] ?? first?.split(/[\\/]/).pop())}</span>
           </p>
         )}
         {job.status === 'error' && (

@@ -28,7 +28,7 @@ const api: Api = {
   },
   util: {
     pathForFile: (f) => webUtils.getPathForFile(f),
-    clipboard: () => ipcRenderer.sendSync('clipboard:read'),
+    clipboard: async () => ipcRenderer.sendSync('clipboard:read'),
     mediaUrl: (p) => 'omnimedia://local/' + encodeURIComponent(p),
     platform: process.platform,
     version: ipcRenderer.sendSync('app:version')
