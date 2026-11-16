@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { ExternalLink, FolderOpen, Music, X } from 'lucide-react'
+import { ExternalLink, FolderOpen, X } from 'lucide-react'
 import { isMobile, useStore } from '../store'
-import { EASE } from './ui'
+import { Cassette, EASE } from './ui'
 
 /** Plays a finished download inside the app, with a way out to other players. */
 export default function Player() {
@@ -56,7 +56,7 @@ export default function Player() {
               </div>
             ) : playing.audio ? (
               <div className="flex flex-col items-center gap-6 px-6 pb-8 pt-4">
-                <div className="bg-brand float grid h-28 w-28 place-items-center rounded-[32px] text-white shadow-2xl shadow-accent2/40"><Music className="h-12 w-12" strokeWidth={1.6} /></div>
+                <span className="float mt-2 block"><Cassette progress={50} running state="idle" size="lg" /></span>
                 <audio src={window.api.util.mediaUrl(playing.path)} controls autoPlay className="w-full" onError={() => setFailed(true)} />
               </div>
             ) : (

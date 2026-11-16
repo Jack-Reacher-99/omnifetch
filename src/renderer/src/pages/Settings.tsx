@@ -1,14 +1,16 @@
 import { ReactNode, useState } from 'react'
-import { CheckCircle2, FolderOpen, Loader2, RefreshCw, RotateCcw, XCircle } from 'lucide-react'
+import { CheckCircle2, FolderOpen, Loader2, RefreshCw, RotateCcw, Trash2, XCircle } from 'lucide-react'
 import type { Settings as S } from '@shared/types'
+import { motion } from 'motion/react'
 import { DEFAULT_OPTIONS } from '@shared/ytdlp'
+import { THEMES } from '@shared/themes'
 import { errText, isMobile, useStore } from '../store'
-import { Field, PageHeader, Reveal, Segmented, Toggle } from '../components/ui'
+import { Field, PageHeader, Reveal, Toggle } from '../components/ui'
 
 function Section(props: { title: string; children: ReactNode; i: number }) {
   return (
     <Reveal i={props.i} className="card mb-4 p-5">
-      <h2 className="mb-4 text-lg font-semibold">{props.title}</h2>
+      <h2 className="mb-4 flex items-center gap-2 text-2xl font-extrabold"><span className="led on" />{props.title}</h2>
       <div className="flex flex-col gap-4">{props.children}</div>
     </Reveal>
   )
@@ -52,7 +54,41 @@ export default function Settings() {
     <div>
       <PageHeader title={<>Settings</>} subtitle={`OmniFetch ${window.api.util.version} — free and open source.`} />
 
-      <Section title="General" i={0}>
+      <Section title="Appearance" i={0}>
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4" role="radiogroup" aria-label="Theme">
+          {[{ id: 'system', name: 'Match device', blurb: 'Light by day, dark by night', dark: false, colors: null }, ...THEMES].map((t) => {
+            const on = settings.theme === t.id || (t.id === 'graphite' && settings.theme === 'dark') || (t.id === 'cream' && settings.theme === 'light')
+            const c = t.colors
+            return (
+              <motion.button
+                key={t.id}
+                role="radio"
+                aria-checked={on}
+                whileHover={{ y: -3 }}
+                whileTap={{ y: 4 }}
+                onClick={() => set({ theme: t.id })}
+                className="rounded-2xl border-2 border-edge p-2 text-left"
+                style={{ background: 'rgb(var(--raised))', boxShadow: on ? '0 0 0 3px rgb(var(--accent)), 0 5px 0 rgb(var(--edge))' : '0 5px 0 rgb(var(--edge))' }}
+              >
+                {/* A miniature of the deck in this colourway. */}
+                <span
+                  className="flex h-16 items-center gap-1.5 rounded-lg border-2 px-2"
+                  style={c ? { background: `rgb(${c.bg})`, borderColor: `rgb(${c.edge})` } : { background: `linear-gradient(115deg, rgb(${THEMES[1].colors.bg}) 50%, rgb(${THEMES[0].colors.bg}) 50%)`, borderColor: 'rgb(var(--edge))' }}
+                >
+                  {(c ? [c.accent, c.panel, c.lcd] : [THEMES[1].colors.accent, THEMES[1].colors.lcd, THEMES[0].colors.accent]).map((col, i) => (
+                    <span key={i} className={`block rounded-md border-2 ${i === 2 ? 'h-5 flex-1' : 'h-7 w-7'}`} style={{ background: `rgb(${col})`, borderColor: `rgb(${c ? c.edge : '0 0 0'})`, boxShadow: i === 2 ? 'none' : `0 3px 0 rgb(${c ? c.edge : '0 0 0'})` }} />
+                  ))}
+                </span>
+                <span className="mt-2 flex items-center gap-1.5 px-0.5 text-sm font-bold"><span className={`led ${on ? 'on' : ''}`} />{t.name}</span>
+                <span className="block px-0.5 text-[11px] leading-snug text-mute">{t.blurb}</span>
+              </motion.button>
+            )
+          })}
+        </div>
+        <Toggle checked={settings.reduceMotion} onChange={(v) => set({ reduceMotion: v })} label="Calmer animations" hint="Stops the spinning reels, meters and other continuous motion" />
+      </Section>
+
+      <Section title="General" i={1}>
         <Field label="Save files to">
           <div className="flex gap-2">
             <input className="field" readOnly value={settings.outputDir} />
@@ -64,16 +100,12 @@ export default function Settings() {
             <button className="btn-ghost" onClick={() => (mobile ? window.api.shell.reveal('') : window.api.shell.open(settings.outputDir))}>Open</button>
           </div>
         </Field>
-        <div className="flex flex-wrap gap-x-8 gap-y-4">
-          <Field label="Appearance">
-            <Segmented<S['theme']> value={settings.theme} onChange={(theme) => set({ theme })} options={[{ value: 'dark', label: 'Dark' }, { value: 'light', label: 'Light' }, { value: 'system', label: 'System' }]} />
-          </Field>
-          <Field label="Downloads at once" className="w-44">
-            <select className="field" value={settings.concurrency} onChange={(e) => set({ concurrency: Number(e.target.value) })}>
-              {(mobile ? [1, 2, 3, 4] : [1, 2, 3, 4, 5, 6, 8]).map((n) => <option key={n} value={n}>{n}</option>)}
-            </select>
-          </Field>
-        </div>
+        <Field label="Downloads at once" className="w-44">
+          <select className="field" value={settings.concurrency} onChange={(e) => set({ concurrency: Number(e.target.value) })}>
+            {(mobile ? [1, 2, 3, 4] : [1, 2, 3, 4, 5, 6, 8]).map((n) => <option key={n} value={n}>{n}</option>)}
+          </select>
+        </Field>
+        <Toggle checked={settings.openActivity} onChange={(v) => set({ openActivity: v })} label="Show Activity after I start a download" />
         {!mobile && (
           <>
             <Toggle checked={settings.notify} onChange={(v) => set({ notify: v })} label="Notify me when a download finishes" hint="Shown when OmniFetch is in the background" />
@@ -110,9 +142,6 @@ export default function Settings() {
         <Toggle checked={settings.skipDownloaded} onChange={(v) => set({ skipDownloaded: v })} label="Skip files I already downloaded" hint="Handy for playlists and channels you download again later" />
         <Toggle checked={settings.restrictFilenames} onChange={(v) => set({ restrictFilenames: v })} label="Simple file names" hint="Only plain letters and numbers, no spaces or symbols" />
         <Toggle checked={settings.forceIpv4} onChange={(v) => set({ forceIpv4: v })} label="Use IPv4 only" hint="Try this if downloads fail to connect or are very slow" />
-        <button className="btn-ghost self-start" onClick={() => { set({ downloadOptions: DEFAULT_OPTIONS }); toast('Format and quality choices reset', 'ok') }}>
-          <RotateCcw className="h-4 w-4" /> Reset format and quality choices
-        </button>
       </Section>
 
       {!mobile && (
@@ -158,6 +187,13 @@ export default function Settings() {
           />
         )}
         <button className="btn-ghost self-start" onClick={() => void refreshEngine()}><RefreshCw className="h-4 w-4" /> Check again</button>
+      </Section>
+
+      <Section title="Reset" i={5}>
+        <div className="flex flex-wrap gap-2.5">
+          <button className="btn-soft" onClick={() => { window.api.jobs.clearFinished(); toast('History cleared', 'ok') }}><Trash2 className="h-4 w-4" /> Clear download history</button>
+          <button className="btn-soft" onClick={() => { set({ downloadOptions: DEFAULT_OPTIONS }); toast('Format and quality choices reset', 'ok') }}><RotateCcw className="h-4 w-4" /> Reset format and quality choices</button>
+        </div>
       </Section>
 
       {mobile && (

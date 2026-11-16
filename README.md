@@ -4,6 +4,8 @@ A free, open-source app that downloads video and audio from the web, trims and s
 
 Everything runs on your own computer. No account, no ads, no uploads.
 
+The interface is styled as a tape deck: keys that press down, an LCD status display, cassette reels that wind as files download. Six colourways (Graphite, Cream ’84, Arcade, Mint Pop, Atomic, Ink & Paper) or match-the-device, chosen in Settings, with a calmer-animations switch.
+
 ## What it does
 
 **Download**

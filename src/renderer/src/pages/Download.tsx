@@ -218,7 +218,7 @@ export default function Download() {
       setPicked(new Set())
       setStart('')
       setEnd('')
-      if (chosen.length > 3) go('activity')
+      if (chosen.length > 3 || settings?.openActivity) go('activity')
     } catch (err) {
       toast(errText(err), 'bad')
     }
@@ -231,10 +231,11 @@ export default function Download() {
     <div>
       {/* ---------------------------------------------------------- hero */}
       <Reveal>
-        <h1 className="text-4xl font-bold leading-[1.05] md:text-6xl">
-          Grab <span className="text-grad">anything.</span>
+        <p className="mb-2 flex items-center gap-2 font-mono text-[11px] font-bold uppercase tracking-[0.16em] text-mute"><span className={`led ${loading ? 'on blink' : 'on'}`} /> {loading ? 'Reading links' : 'Insert link'}</p>
+        <h1 className="text-5xl font-extrabold leading-[0.95] md:text-7xl">
+          Grab <span className="relative inline-block text-accent">anything<motion.span className="absolute -bottom-1 left-0 h-2 rounded-full bg-accent2" initial={{ width: 0 }} animate={{ width: '100%' }} transition={{ delay: 0.35, duration: 0.5, ease: EASE }} /></span>.
         </h1>
-        <p className="mt-3 max-w-xl text-[15px] text-mute">
+        <p className="mt-4 max-w-xl text-[15px] font-medium text-mute">
           Paste one link or a whole list, drop in a playlist, or just type what you are looking for.
         </p>
       </Reveal>
@@ -262,7 +263,7 @@ export default function Download() {
               value={text}
               rows={Math.min(6, Math.max(1, text.split('\n').length))}
               spellCheck={false}
-              placeholder="Paste links (one per line) or type a search…"
+              placeholder={mobile ? "Paste links or search…" : "Paste links (one per line) or type a search…"}
               aria-label="Links or search words"
               onChange={(e) => setText(e.target.value)}
               onPaste={(e) => {
@@ -278,7 +279,7 @@ export default function Download() {
                   add(text)
                 }
               }}
-              className="w-full resize-none rounded-2xl bg-transparent py-3 pl-11 pr-3 text-[15px] leading-6 text-ink outline-none placeholder:text-mute/60"
+              className="w-full resize-none rounded-xl bg-transparent py-3 pl-11 pr-3 font-mono text-[14px] font-medium leading-6 text-ink outline-none placeholder:text-mute/70"
             />
           </div>
           <button className="btn-soft !h-12 flex-1 !rounded-2xl md:flex-none" onClick={paste}><ClipboardPaste className="h-4 w-4" /> Paste</button>
@@ -318,10 +319,9 @@ export default function Download() {
       </AnimatePresence>
 
       {!sources.length && (
-        <Reveal i={2} className="marquee-wrap mt-7" >
-          <div className="marquee gap-2 pr-2" aria-hidden>
-            {[...SITES, ...SITES].map((s, i) => <span key={i} className="chip !px-3.5 !py-1.5 !text-[13px]">{s}</span>)}
-            <span className="chip !px-3.5 !py-1.5 !text-[13px]">+1,000 more</span>
+        <Reveal i={2} className="lcd mt-6 py-2.5">
+          <div className="marquee gap-8 pr-8 text-xs uppercase tracking-[0.14em]" aria-hidden>
+            {[...SITES, '+1,000 more', ...SITES, '+1,000 more'].map((s, i) => <span key={i}>◆ {s}</span>)}
           </div>
           <span className="sr-only">Works with {SITES.join(', ')} and over 1,000 more sites.</span>
         </Reveal>
@@ -331,7 +331,7 @@ export default function Download() {
       {sources.length > 0 && (
         <Reveal className="mt-6">
           <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-2">
-            <h2 className="font-display text-lg font-semibold">
+            <h2 className="font-display text-2xl font-extrabold">
               Your list <span className="text-mute">· {chosen.length} of {totalItems} selected</span>
             </h2>
             {totalTime > 0 && <span className="chip"><Clock className="h-3 w-3" />{fmtTime(Math.round(totalTime))}</span>}
@@ -385,8 +385,8 @@ export default function Download() {
                       </div>
                     )}
                     {src.status === 'ready' && group && (
-                      <div className="flex items-center gap-3 border-b border-line/60 p-3">
-                        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-accent" style={{ background: 'rgb(var(--accent) / 0.14)' }}>
+                      <div className="flex items-center gap-3 border-b-2 border-edge bg-raised p-3">
+                        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border-2 border-edge bg-accent2 text-black">
                           {src.info?.search ? <Search className="h-5 w-5" /> : <ListVideo className="h-5 w-5" />}
                         </span>
                         <div className="min-w-0 flex-1">
@@ -406,13 +406,13 @@ export default function Download() {
                           const k = `${src.key}:${item.id}`
                           const on = picked.has(k)
                           return (
-                            <label key={item.id} className={`flex cursor-pointer items-center gap-3 rounded-xl px-2 py-1.5 transition-colors hover:bg-raised/60 ${on ? '' : 'opacity-60'}`}>
-                              <input type="checkbox" className="h-4 w-4 shrink-0 accent-[rgb(var(--accent))]" checked={on} onChange={() => toggle(k)} />
+                            <label key={item.id} className={`flex cursor-pointer items-center gap-3 rounded-xl px-2 py-1.5 transition-colors hover:bg-raised ${on ? '' : 'opacity-55'}`}>
+                              <input type="checkbox" className="h-4 w-4 shrink-0 accent-[rgb(var(--accent))] h-[18px] w-[18px]" checked={on} onChange={() => toggle(k)} />
                               {group && <span className="w-6 shrink-0 text-right text-xs tabular-nums text-mute">{i + 1}</span>}
                               {item.thumbnail ? (
-                                <img src={item.thumbnail} alt="" loading="lazy" className={`shrink-0 rounded-lg bg-raised object-cover ${group ? 'h-9 w-16' : 'h-14 w-24 md:h-16 md:w-28'}`} />
+                                <img src={item.thumbnail} alt="" loading="lazy" className={`shrink-0 rounded-lg border-2 border-edge bg-raised object-cover ${group ? 'h-9 w-16' : 'h-14 w-24 md:h-16 md:w-28'}`} />
                               ) : (
-                                <span className={`grid shrink-0 place-items-center rounded-lg bg-raised text-mute ${group ? 'h-9 w-16' : 'h-14 w-24 md:h-16 md:w-28'}`}><Video className="h-4 w-4" /></span>
+                                <span className={`grid shrink-0 place-items-center rounded-lg border-2 border-edge bg-raised text-mute ${group ? 'h-9 w-16' : 'h-14 w-24 md:h-16 md:w-28'}`}><Video className="h-4 w-4" /></span>
                               )}
                               <span className="min-w-0 flex-1">
                                 <span className={`block select-text ${group ? 'truncate' : 'line-clamp-2 font-semibold'}`}>{item.title}</span>
@@ -474,7 +474,7 @@ export default function Download() {
                   key={p.label}
                   onClick={() => set(p.set)}
                   aria-pressed={on}
-                  className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-all active:scale-95 ${on ? 'border-transparent bg-brand text-white shadow-lg shadow-accent2/30' : 'border-line/80 text-mute hover:border-accent/60 hover:text-ink'}`}
+                  className={`btn !h-8 !rounded-lg !px-2.5 !text-xs ${on ? 'bg-accent text-onaccent' : 'bg-raised text-ink'}`}
                 >
                   <p.icon className="h-3.5 w-3.5" /> {p.label}
                 </button>
@@ -625,13 +625,13 @@ export default function Download() {
 
           <motion.button
             whileTap={{ scale: 0.97 }}
-            className="btn-primary mt-5 !h-14 w-full !rounded-2xl text-base"
+            className="btn-primary mt-5 !h-16 w-full !rounded-2xl font-display !text-xl !font-extrabold"
             disabled={!engine?.ytdlp || !chosen.length}
             onClick={download}
           >
             <ArrowDownToLine className="h-5 w-5" />
             {chosen.length > 1 ? `Download ${chosen.length} items` : 'Download'}
-            <span className="font-normal opacity-80">· {format.toUpperCase()}{mode === 'video' && opts.quality ? ` ${opts.quality}p` : ''}</span>
+            <span className="font-mono text-xs font-bold uppercase opacity-70">{format}{mode === 'video' && opts.quality ? ` ${opts.quality}p` : ''}</span>
           </motion.button>
         </Reveal>
       )}

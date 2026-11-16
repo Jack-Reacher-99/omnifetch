@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import type { Api, EngineStatus, Job, Settings } from '@shared/types'
 import { categoryOf } from '@shared/formats'
 import { isUrl } from '@shared/ytdlp'
+import { resolveTheme } from '@shared/themes'
 
 declare global {
   interface Window {
@@ -69,9 +70,13 @@ export const useStore = create<State>((set, get) => ({
     })
     const [settings, jobs] = await Promise.all([window.api.settings.get(), window.api.jobs.list()])
     set({ settings, jobs })
-    applyTheme(settings.theme)
+    applyTheme(settings.theme, settings.reduceMotion)
     await get().refreshEngine()
     void keepEngineFresh(get)
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+      const s = get().settings
+      if (s) applyTheme(s.theme, s.reduceMotion)
+    })
     if (!isMobile()) {
       const check = () => void checkClipboard(get, set)
       window.addEventListener('focus', check)
@@ -81,7 +86,7 @@ export const useStore = create<State>((set, get) => ({
   async saveSettings(patch) {
     const settings = await window.api.settings.set(patch)
     set({ settings })
-    applyTheme(settings.theme)
+    applyTheme(settings.theme, settings.reduceMotion)
   },
   async refreshEngine() {
     set({ engine: await window.api.engine.status() })
@@ -147,9 +152,14 @@ async function checkClipboard(get: Get, set: (p: Partial<State>) => void): Promi
   }
 }
 
-function applyTheme(theme: Settings['theme']): void {
-  const dark = theme === 'dark' || (theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)
-  document.documentElement.classList.toggle('dark', dark)
+export function applyTheme(choice: string, reduceMotion = false): void {
+  const theme = resolveTheme(choice, matchMedia('(prefers-color-scheme: dark)').matches)
+  const root = document.documentElement
+  for (const [k, v] of Object.entries(theme.colors)) root.style.setProperty(`--${k}`, v)
+  root.classList.toggle('dark', theme.dark)
+  root.classList.toggle('calm', reduceMotion)
+  root.dataset.theme = theme.id
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', `rgb(${theme.colors.bg.replace(/ /g, ',')})`)
 }
 
 /** Strip Electron's "Error invoking remote method ..." wrapper from IPC errors. */

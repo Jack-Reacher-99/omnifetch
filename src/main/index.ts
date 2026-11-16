@@ -4,6 +4,7 @@ import { createReadStream, existsSync, statSync } from 'fs'
 import { Readable } from 'stream'
 import type { ConvertRequest, DownloadRequest, Settings, SplitRequest } from '@shared/types'
 import { categoryOf, extOf } from '@shared/formats'
+import { resolveTheme } from '@shared/themes'
 import { engineStatus, installYtdlp } from './binaries'
 import { startConvert, targetsFor } from './convert'
 import { getInfo, retryDownload, startDownload } from './downloader'
@@ -59,7 +60,7 @@ function createWindow(): void {
     minHeight: 620,
     show: false,
     autoHideMenuBar: true,
-    backgroundColor: '#0b0d12',
+    backgroundColor: `rgb(${resolveTheme(getSettings().theme, nativeTheme.shouldUseDarkColors).colors.bg.replace(/ /g, ',')})`,
     title: 'OmniFetch',
     icon: join(__dirname, '../../build/icon.png'),
     webPreferences: {
@@ -84,7 +85,7 @@ function registerIpc(): void {
   h('settings:get', () => getSettings())
   h('settings:set', (_e, patch: Partial<Settings>) => {
     const s = setSettings(patch)
-    nativeTheme.themeSource = s.theme
+    nativeTheme.themeSource = nativeSource(s.theme)
     return s
   })
   h('dialog:files', async (_e, opts?: { multiple?: boolean; media?: boolean }) => {
@@ -135,6 +136,12 @@ function registerIpc(): void {
   })
 }
 
+/** Window chrome (title bar, menus) follows whether the chosen theme is dark. */
+function nativeSource(theme: string): 'system' | 'dark' | 'light' {
+  if (theme === 'system') return 'system'
+  return resolveTheme(theme, true).dark ? 'dark' : 'light'
+}
+
 function splitLabel(req: SplitRequest): string {
   const how = req.precise ? 'precise' : 'fast'
   if (req.mode === 'parts') return `Split into ${req.parts} parts · ${how}`
@@ -153,7 +160,7 @@ else {
     }
   })
   app.whenReady().then(() => {
-    nativeTheme.themeSource = getSettings().theme
+    nativeTheme.themeSource = nativeSource(getSettings().theme)
     loadHistory()
     registerMediaProtocol()
     registerIpc()

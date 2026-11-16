@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { AnimatePresence } from 'motion/react'
-import { Inbox, Search, Trash2, XCircle } from 'lucide-react'
+import { Search, Trash2, XCircle } from 'lucide-react'
 import type { JobKind } from '@shared/types'
 import { isMobile, useStore } from '../store'
-import { PageHeader, Reveal, Segmented } from '../components/ui'
+import { Cassette, PageHeader, Reveal, Segmented } from '../components/ui'
 import { JobRow } from '../components/JobRow'
 
 type Filter = 'all' | JobKind
@@ -57,7 +57,7 @@ export default function Activity() {
 
       {!list.length && (
         <Reveal className="card mt-5 flex flex-col items-center gap-3 px-6 py-16 text-center text-mute">
-          <span className="float grid h-16 w-16 place-items-center rounded-3xl" style={{ background: 'rgb(var(--accent) / 0.14)' }}><Inbox className="h-8 w-8 text-accent" strokeWidth={1.5} /></span>
+          <span className="float block"><Cassette progress={0} running={false} size="lg" /></span>
           <p>{q ? 'Nothing matches that search.' : 'Nothing here yet. Start a download and it will show up here.'}</p>
         </Reveal>
       )}
@@ -65,7 +65,7 @@ export default function Activity() {
         <section className="mt-6">
           <div className="mb-2 flex items-center justify-between">
             <h2 className="text-xs font-semibold uppercase tracking-wider text-mute">In progress · {active.length}</h2>
-            <span className="font-display text-sm font-semibold text-grad">{overall.toFixed(0)}% overall</span>
+            <span className="lcd px-2 py-0.5 text-[11px] uppercase tracking-wider">{overall.toFixed(0).padStart(2, "0")}% overall</span>
           </div>
           <div className="flex flex-col gap-2"><AnimatePresence initial={false}>{active.map((j) => <JobRow key={j.id} job={j} />)}</AnimatePresence></div>
         </section>

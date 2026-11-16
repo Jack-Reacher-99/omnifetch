@@ -59,7 +59,12 @@ export interface DownloadOptions {
 
 export interface Settings {
   outputDir: string
-  theme: 'dark' | 'light' | 'system'
+  /** a theme id from shared/themes, or "system" to follow the device */
+  theme: string
+  /** tone down animations */
+  reduceMotion: boolean
+  /** jump to Activity after starting downloads */
+  openActivity: boolean
   concurrency: number
   filenameTemplate: string
   rateLimit: string

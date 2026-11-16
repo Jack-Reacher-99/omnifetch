@@ -44,7 +44,9 @@ const store = {
 
 const defaults: Settings = {
   outputDir: SAVE_DIR,
-  theme: 'dark',
+  theme: 'graphite',
+  reduceMotion: false,
+  openActivity: false,
   concurrency: 2,
   filenameTemplate: '%(title).120B [%(id)s]',
   rateLimit: '',

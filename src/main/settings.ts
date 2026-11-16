@@ -10,7 +10,9 @@ const file = () => join(app.getPath('userData'), 'settings.json')
 function defaults(): Settings {
   return {
     outputDir: join(app.getPath('downloads'), 'OmniFetch'),
-    theme: 'dark',
+    theme: 'graphite',
+    reduceMotion: false,
+    openActivity: false,
     concurrency: 3,
     filenameTemplate: '%(title).150B [%(id)s]',
     rateLimit: '',
