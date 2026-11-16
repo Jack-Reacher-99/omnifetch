@@ -146,8 +146,8 @@ public class OmniFetchPlugin extends Plugin {
 
     /**
      * Download with yt-dlp into a private work folder, then move the results
-     * to the public Downloads/OmniFetch folder. "__DIR__" in the arguments is
-     * replaced with the work folder. Output lines are sent as "line" events.
+     * to the public Downloads/OmniFetch folder. In the arguments "__DIR__" is
+     * replaced with the work folder and a leading "__DATA__" with the app's data folder. Output lines are sent as "line" events.
      */
     @PluginMethod
     public void download(PluginCall call) {
@@ -166,7 +166,11 @@ public class OmniFetchPlugin extends Plugin {
                     lock.acquire(6 * 60 * 60 * 1000L);
                 }
                 List<String> args = new ArrayList<>();
-                for (String a : strings(call.getArray("args"))) args.add("__DIR__".equals(a) ? work.getAbsolutePath() : a);
+                String data = ctx.getFilesDir().getAbsolutePath();
+                for (String a : strings(call.getArray("args"))) {
+                    if ("__DIR__".equals(a)) args.add(work.getAbsolutePath());
+                    else args.add(a.startsWith("__DATA__/") ? data + a.substring("__DATA__".length()) : a);
+                }
                 YoutubeDLRequest request = new YoutubeDLRequest(Collections.<String>emptyList());
                 request.addCommands(args);
                 YoutubeDL.getInstance().execute(request, id, (progress, eta, line) -> {

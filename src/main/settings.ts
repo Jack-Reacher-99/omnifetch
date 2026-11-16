@@ -2,6 +2,7 @@ import { app } from 'electron'
 import { join } from 'path'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
 import type { Settings } from '@shared/types'
+import { DEFAULT_OPTIONS } from '@shared/ytdlp'
 
 let cache: Settings | null = null
 const file = () => join(app.getPath('userData'), 'settings.json')
@@ -15,10 +16,19 @@ function defaults(): Settings {
     rateLimit: '',
     proxy: '',
     cookiesFromBrowser: '',
-    embedMetadata: true,
-    embedThumbnail: false,
-    sponsorBlock: false,
-    libreOfficePath: ''
+    cookiesFile: '',
+    fragments: 4,
+    retries: 10,
+    forceIpv4: false,
+    restrictFilenames: false,
+    skipDownloaded: false,
+    extraArgs: '',
+    autoUpdateEngine: true,
+    engineUpdatedAt: 0,
+    notify: true,
+    clipboardWatch: true,
+    libreOfficePath: '',
+    downloadOptions: DEFAULT_OPTIONS
   }
 }
 
@@ -30,12 +40,13 @@ export function getSettings(): Settings {
   } catch {
     /* first run */
   }
-  cache = { ...defaults(), ...saved }
+  cache = { ...defaults(), ...saved, downloadOptions: { ...DEFAULT_OPTIONS, ...saved.downloadOptions } }
   return cache
 }
 
 export function setSettings(patch: Partial<Settings>): Settings {
   const next = { ...getSettings(), ...patch }
+  next.fragments = Math.min(16, Math.max(1, Math.round(Number(next.fragments) || 4)))
   next.concurrency = Math.min(8, Math.max(1, Math.round(Number(next.concurrency) || 3)))
   cache = next
   writeFileSync(file(), JSON.stringify(next, null, 2))

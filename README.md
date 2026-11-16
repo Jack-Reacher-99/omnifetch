@@ -7,11 +7,13 @@ Everything runs on your own computer. No account, no ads, no uploads.
 ## What it does
 
 **Download**
-- Paste a link from YouTube, Facebook, Instagram, TikTok, X and 1,000+ other sites (powered by [yt-dlp](https://github.com/yt-dlp/yt-dlp)).
-- Save as video (MP4, MKV, WEBM, MOV, AVI, FLV, WMV, MPG, M4V, 3GP, TS, OGV) at any available quality up to 8K.
-- Save as audio (MP3, M4A, AAC, WAV, FLAC, OGG, OPUS, WMA, AIFF, AC3, MKA, ALAC) at a chosen bitrate.
-- Playlists (pick the items you want), several links at once, subtitles, and downloading only a section of a video.
-- Queue with progress, speed, time left, cancel, and history.
+- Paste a link from YouTube, Facebook, Instagram, TikTok, X and 1,000+ other sites (powered by [yt-dlp](https://github.com/yt-dlp/yt-dlp)), or type words to search YouTube.
+- Build a list: paste many links at once, import them from a text file, or add playlists and tick the items you want. Each item downloads as its own job, optionally into a numbered folder per playlist.
+- Video (MP4, MKV, WEBM, MOV, AVI, FLV, WMV, MPG, M4V, 3GP, TS, OGV) up to 8K, or audio (MP3, M4A, AAC, WAV, FLAC, OGG, OPUS, WMA, AIFF, AC3, MKA, ALAC) at a chosen bitrate.
+- "Plays everywhere" mode (H.264 + AAC) is the default, so files open in ordinary players; switch to "Best picture" for 4K/8K.
+- One-tap presets, frame-rate cap, codec choice, subtitles (embedded or separate, with auto captions), trimming, cover art, tags, chapter markers, one file per chapter, thumbnail and description files, SponsorBlock (cut or mark), live streams from the start.
+- Settings for speed limit, parallel connections, retries, proxy, browser sign-in or cookies file, file name pattern, skipping files you already have, and extra yt-dlp options.
+- Built-in player for finished files, retry for failed downloads, completion notifications, clipboard link detection, and automatic engine updates.
 
 **Trim & Split**
 - Preview the file, then cut one or more segments, optionally joined into a single file.
@@ -27,7 +29,7 @@ Everything runs on your own computer. No account, no ads, no uploads.
 - With the free [LibreOffice](https://www.libreoffice.org) installed, also DOC, ODT, RTF, EPUB, XLS, ODS, PPT, PPTX and ODP.
 
 **Android**
-- Download video (MP4, MKV, WEBM) and audio (MP3, M4A, OPUS, OGG, FLAC, WAV, AAC, ALAC) with the same quality, subtitle and trim options.
+- Download video (MP4, MKV, WEBM) and audio (MP3, M4A, OPUS, OGG, FLAC, WAV, AAC, ALAC) with the same list, search, preset and option set as the desktop app.
 - Share a link to OmniFetch from YouTube, a browser or any other app.
 - Files are saved to `Downloads/OmniFetch`. Requires Android 7 or newer.
 - Trim & Split and Convert are desktop-only for now. Keep the app open while a download is running.

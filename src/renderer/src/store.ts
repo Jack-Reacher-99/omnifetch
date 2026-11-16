@@ -1,5 +1,7 @@
 import { create } from 'zustand'
 import type { Api, EngineStatus, Job, Settings } from '@shared/types'
+import { categoryOf } from '@shared/formats'
+import { isUrl } from '@shared/ytdlp'
 
 declare global {
   interface Window {
@@ -18,6 +20,14 @@ interface Toast {
   text: string
 }
 
+export interface Playing {
+  title: string
+  /** file path (desktop) or content link (Android) */
+  path: string
+  name: string
+  audio: boolean
+}
+
 interface State {
   page: Page
   jobs: Job[]
@@ -26,14 +36,21 @@ interface State {
   toasts: Toast[]
   /** Text another app shared to OmniFetch (Android). */
   shared: string | null
+  /** A link noticed on the clipboard that has not been offered yet. */
+  clip: string | null
+  playing: Playing | null
   go(page: Page): void
   init(): Promise<void>
   saveSettings(patch: Partial<Settings>): Promise<void>
   refreshEngine(): Promise<void>
   toast(text: string, kind?: Toast['kind']): void
+  /** Play a finished job inside the app, or hand it to the system when it is not audio/video. */
+  play(job: Job, index?: number): void
 }
 
 let toastId = 0
+let lastClip = ''
+const DAY = 86_400_000
 
 export const useStore = create<State>((set, get) => ({
   page: 'download',
@@ -42,13 +59,24 @@ export const useStore = create<State>((set, get) => ({
   engine: null,
   toasts: [],
   shared: null,
+  clip: null,
+  playing: null,
   go: (page) => set({ page }),
   async init() {
-    window.api.jobs.onUpdate((jobs) => set({ jobs }))
+    window.api.jobs.onUpdate((jobs) => {
+      announce(get().jobs, jobs, get)
+      set({ jobs })
+    })
     const [settings, jobs] = await Promise.all([window.api.settings.get(), window.api.jobs.list()])
     set({ settings, jobs })
     applyTheme(settings.theme)
-    void get().refreshEngine()
+    await get().refreshEngine()
+    void keepEngineFresh(get)
+    if (!isMobile()) {
+      const check = () => void checkClipboard(get, set)
+      window.addEventListener('focus', check)
+      check()
+    }
   },
   async saveSettings(patch) {
     const settings = await window.api.settings.set(patch)
@@ -60,10 +88,64 @@ export const useStore = create<State>((set, get) => ({
   },
   toast(text, kind = 'info') {
     const id = ++toastId
-    set((s) => ({ toasts: [...s.toasts, { id, kind, text }] }))
+    set((s) => ({ toasts: [...s.toasts.slice(-3), { id, kind, text }] }))
     setTimeout(() => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), kind === 'bad' ? 7000 : 3500)
+  },
+  play(job, index = 0) {
+    const path = job.outputs[index]
+    if (!path) return
+    const name = job.outputNames?.[index] ?? path.split(/[\\/]/).pop() ?? job.title
+    const cat = categoryOf(name)
+    if (cat === 'video' || cat === 'audio') set({ playing: { title: job.title, path, name, audio: cat === 'audio' } })
+    else window.api.shell.open(path)
   }
 }))
+
+type Get = () => State
+
+/** Tell the user when something finishes while they are looking elsewhere. */
+function announce(before: Job[], after: Job[], get: Get): void {
+  const old = new Map(before.map((j) => [j.id, j.status]))
+  for (const j of after) {
+    const was = old.get(j.id)
+    if (!was || was === j.status || (was !== 'running' && was !== 'queued')) continue
+    if (j.status !== 'done' && j.status !== 'error') continue
+    const ok = j.status === 'done'
+    if (get().page !== 'activity') get().toast(ok ? `Finished: ${j.title}` : `Failed: ${j.title}`, ok ? 'ok' : 'bad')
+    if (get().settings?.notify && !isMobile() && !document.hasFocus() && 'Notification' in window) {
+      try {
+        new Notification(ok ? 'Download finished' : 'Download failed', { body: j.title, silent: !ok })
+      } catch {
+        /* notifications unavailable */
+      }
+    }
+  }
+}
+
+/** Sites change often, so the download engine is refreshed in the background every few days. */
+async function keepEngineFresh(get: Get): Promise<void> {
+  const s = get().settings
+  if (!s?.autoUpdateEngine || !get().engine?.ytdlp || Date.now() - s.engineUpdatedAt < 3 * DAY) return
+  if (get().jobs.some((j) => j.status === 'running')) return
+  try {
+    await window.api.engine.installYtdlp()
+    await get().saveSettings({ engineUpdatedAt: Date.now() })
+    await get().refreshEngine()
+  } catch {
+    /* offline or blocked: try again next launch */
+  }
+}
+
+async function checkClipboard(get: Get, set: (p: Partial<State>) => void): Promise<void> {
+  if (!get().settings?.clipboardWatch) return
+  try {
+    const text = (await window.api.util.clipboard()).trim()
+    if (text && text !== lastClip && isUrl(text) && text.length < 2000) set({ clip: text })
+    lastClip = text
+  } catch {
+    /* clipboard unavailable */
+  }
+}
 
 function applyTheme(theme: Settings['theme']): void {
   const dark = theme === 'dark' || (theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)

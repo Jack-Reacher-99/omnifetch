@@ -1,8 +1,8 @@
 // The Android implementation of window.api. The desktop app gets the same interface
 // from Electron's preload script; here it is backed by the native OmniFetch plugin.
-import { registerPlugin, PluginListenerHandle } from '@capacitor/core'
+import { Capacitor, registerPlugin, PluginListenerHandle } from '@capacitor/core'
 import type { Api, DownloadRequest, EngineStatus, Job, Settings } from '@shared/types'
-import { buildDownloadArgs, downloadLabel, infoArgs, lastError, parseInfo, parseLine } from '@shared/ytdlp'
+import { DEFAULT_OPTIONS, baseArgs, buildDownloadArgs, downloadLabel, infoArgs, lastError, parseInfo, parseLine } from '@shared/ytdlp'
 
 interface Output { name: string; uri: string; mime: string }
 
@@ -21,7 +21,6 @@ interface Native {
 
 // Tests can supply a stand-in for the native side before the app starts.
 const native = (window as unknown as { __omnifetchNative?: Native }).__omnifetchNative ?? registerPlugin<Native>('OmniFetch')
-const COMMON = ['--color', 'never', '--socket-timeout', '30', '--no-mtime']
 const SAVE_DIR = 'Downloads/OmniFetch'
 const UNSUPPORTED = 'This feature is available in the desktop app'
 
@@ -51,19 +50,30 @@ const defaults: Settings = {
   rateLimit: '',
   proxy: '',
   cookiesFromBrowser: '',
-  embedMetadata: true,
-  embedThumbnail: false,
-  sponsorBlock: false,
-  libreOfficePath: ''
+  cookiesFile: '',
+  fragments: 4,
+  retries: 10,
+  forceIpv4: false,
+  restrictFilenames: false,
+  skipDownloaded: false,
+  extraArgs: '',
+  autoUpdateEngine: true,
+  engineUpdatedAt: 0,
+  notify: false,
+  clipboardWatch: false,
+  libreOfficePath: '',
+  downloadOptions: DEFAULT_OPTIONS
 }
 
 export function createMobileApi(): Api {
-  let settings: Settings = { ...defaults, ...store.get<Partial<Settings>>('settings', {}), outputDir: SAVE_DIR }
+  const saved = store.get<Partial<Settings>>('settings', {})
+  let settings: Settings = { ...defaults, ...saved, downloadOptions: { ...DEFAULT_OPTIONS, ...saved.downloadOptions }, outputDir: SAVE_DIR }
   // Anything still marked active belongs to a previous run of the app and can no longer finish.
   const jobs: Job[] = store.get<Job[]>('jobs', []).map((j) =>
-    j.status === 'running' || j.status === 'queued' ? { ...j, status: 'canceled' as const } : j
+    j.status === 'running' || j.status === 'queued' ? { ...j, status: 'canceled' as const, retryable: false } : { ...j, retryable: false }
   )
   const pending = new Map<string, DownloadRequest>()
+  const requests = new Map<string, DownloadRequest>()
   const listeners = new Set<(jobs: Job[]) => void>()
   let running = 0
 
@@ -72,7 +82,7 @@ export function createMobileApi(): Api {
     listeners.forEach((cb) => cb(snapshot))
   }
   const persist = () => store.set('jobs', jobs.filter((j) => j.status !== 'running' && j.status !== 'queued').slice(-200))
-  const common = () => (settings.proxy.trim() ? [...COMMON, '--proxy', settings.proxy.trim()] : COMMON)
+  const common = () => baseArgs(settings)
 
   void native.addListener('line', ({ id, line }) => {
     const job = jobs.find((j) => j.id === id)
@@ -106,7 +116,7 @@ export function createMobileApi(): Api {
     job.stage = 'Starting'
     emit()
     try {
-      const { args } = buildDownloadArgs(req, settings, { common: common(), dir: '__DIR__', canConvert: false })
+      const { args } = buildDownloadArgs(req, settings, { common: common(), dir: '__DIR__', canConvert: false, archive: '__DATA__/downloaded.txt' })
       const { outputs } = await native.download({ id: job.id, args })
       job.outputs = outputs.map((o) => o.uri)
       job.outputNames = outputs.map((o) => o.name)
@@ -138,11 +148,12 @@ export function createMobileApi(): Api {
     }
   }
 
-  return {
+  const api: Api = {
     settings: {
       get: async () => settings,
       set: async (patch) => {
         settings = { ...settings, ...patch, outputDir: SAVE_DIR }
+        settings.fragments = Math.min(16, Math.max(1, Math.round(Number(settings.fragments) || 4)))
         settings.concurrency = Math.min(4, Math.max(1, Math.round(Number(settings.concurrency) || 2)))
         store.set('settings', settings)
         pump()
@@ -184,9 +195,11 @@ export function createMobileApi(): Api {
           status: 'queued',
           progress: 0,
           outputs: [],
+          retryable: true,
           createdAt: Date.now()
         })
         pending.set(id, req)
+        requests.set(id, req)
         emit()
         pump()
         return id
@@ -222,6 +235,14 @@ export function createMobileApi(): Api {
         persist()
         emit()
       },
+      retry: (id) => {
+        const req = requests.get(id)
+        const i = jobs.findIndex((j) => j.id === id && (j.status === 'error' || j.status === 'canceled'))
+        if (!req || i < 0) return
+        requests.delete(id)
+        jobs.splice(i, 1)
+        void api.dl.start(req)
+      },
       onUpdate: (cb) => {
         listeners.add(cb)
         return () => listeners.delete(cb)
@@ -230,11 +251,13 @@ export function createMobileApi(): Api {
     util: {
       pathForFile: () => '',
       clipboard: async () => (await native.clipboard()).text,
-      mediaUrl: () => '',
+      // The WebView cannot read content:// links directly; Capacitor serves them over its local address.
+      mediaUrl: (uri) => Capacitor.convertFileSrc(uri),
       platform: 'android',
       version: __APP_VERSION__
     }
   }
+  return api
 }
 
 /** Calls `cb` with text another app shared to OmniFetch (for example a video link). */

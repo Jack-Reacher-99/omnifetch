@@ -1,119 +1,161 @@
-import { useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, ArrowDownToLine, ClipboardPaste, Clock, FolderOpen, Link2, ListVideo, Loader2, Music, Search, User, Video, X } from 'lucide-react'
-import type { DownloadRequest, MediaInfo } from '@shared/types'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { AnimatePresence, motion } from 'motion/react'
+import {
+  AlertTriangle, ArrowDownToLine, ChevronDown, ClipboardPaste, Clock, FileText, FolderOpen, Link2, ListVideo, Loader2, Music,
+  RotateCw, Search, Sparkles, Trash2, User, Video, X, Zap
+} from 'lucide-react'
+import type { DownloadOptions, DownloadRequest, MediaInfo } from '@shared/types'
 import { AUDIO_BITRATES, DOWNLOAD_AUDIO_FORMATS, QUALITIES, VIDEO_FORMATS, fmtTime, parseTime } from '@shared/formats'
-import { NATIVE_AUDIO_FORMATS, NATIVE_VIDEO_FORMATS } from '@shared/ytdlp'
+import { NATIVE_AUDIO_FORMATS, NATIVE_VIDEO_FORMATS, SPONSOR_CATEGORIES, isUrl } from '@shared/ytdlp'
 import { errText, isMobile, useStore } from '../store'
-import { Field, PageHeader, Segmented } from '../components/ui'
+import { Accordion, EASE, Field, Pill, Reveal, Segmented } from '../components/ui'
 import { JobRow } from '../components/JobRow'
 
-const urlsIn = (text: string) => [...new Set(text.split(/\s+/).filter((t) => /^https?:\/\/\S+$/i.test(t)))]
 const VIDEO_DL = VIDEO_FORMATS.filter((f) => f !== 'gif')
+const SITES = ['YouTube', 'Facebook', 'Instagram', 'TikTok', 'X / Twitter', 'Vimeo', 'SoundCloud', 'Twitch', 'Reddit', 'Dailymotion', 'Pinterest', 'Bilibili', 'LinkedIn', 'Bandcamp', 'Rumble', 'Tumblr']
+const SHOW_STEP = 100
+
+interface Item { id: string; url: string; title: string; duration?: number; thumbnail?: string; uploader?: string }
+/** One thing the user added: a link, a playlist, or a search. */
+interface Source {
+  key: string
+  input: string
+  status: 'loading' | 'ready' | 'error'
+  error?: string
+  info?: MediaInfo
+  items: Item[]
+  open: boolean
+}
+
+const PRESETS: { label: string; icon: typeof Video; set: Partial<DownloadOptions> }[] = [
+  { label: 'Plays everywhere', icon: Sparkles, set: { mode: 'video', videoFormat: 'mp4', vcodec: 'h264', quality: 1080, fps: 0 } },
+  { label: 'Maximum quality', icon: Zap, set: { mode: 'video', videoFormat: 'mkv', vcodec: 'auto', quality: 0, fps: 0 } },
+  { label: 'Small 720p', icon: Video, set: { mode: 'video', videoFormat: 'mp4', vcodec: 'h264', quality: 720, fps: 30 } },
+  { label: 'MP3 320', icon: Music, set: { mode: 'audio', audioFormat: 'mp3', audioBitrate: 320 } },
+  { label: 'Best audio', icon: Music, set: { mode: 'audio', audioFormat: 'm4a', audioBitrate: 0 } }
+]
+
+/** Links in the text, or the whole text as one search when it has none. */
+function parseInput(text: string): string[] {
+  const links = [...new Set(text.split(/\s+/).filter(isUrl))]
+  if (links.length) return links
+  const q = text.trim().replace(/\s+/g, ' ')
+  return q ? [q] : []
+}
+
+function toItems(info: MediaInfo): Item[] {
+  if (info.entries) return info.entries
+  return [{ id: '0', url: info.url, title: info.title, duration: info.duration, thumbnail: info.thumbnail, uploader: info.uploader }]
+}
 
 export default function Download() {
-  const { engine, jobs, settings, go, toast, refreshEngine, shared } = useStore()
+  const { engine, jobs, settings, go, toast, refreshEngine, shared, clip, saveSettings } = useStore()
   const mobile = isMobile()
   const videoFormats = mobile ? NATIVE_VIDEO_FORMATS : VIDEO_DL
   const audioFormats = mobile ? NATIVE_AUDIO_FORMATS : DOWNLOAD_AUDIO_FORMATS
-  const [text, setText] = useState('')
-  const [info, setInfo] = useState<MediaInfo | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const [installing, setInstalling] = useState(false)
-  const [picked, setPicked] = useState<Set<string>>(new Set())
 
-  const [mode, setMode] = useState<'video' | 'audio'>('video')
-  const [vFormat, setVFormat] = useState('mp4')
-  const [aFormat, setAFormat] = useState('mp3')
-  const [quality, setQuality] = useState(0)
-  const [bitrate, setBitrate] = useState(0)
-  const [subs, setSubs] = useState<DownloadRequest['subtitles']>('none')
-  const [subLangs, setSubLangs] = useState('en.*')
+  const [text, setText] = useState('')
+  const [sources, setSources] = useState<Source[]>([])
+  const [picked, setPicked] = useState<Set<string>>(new Set())
+  const [shown, setShown] = useState<Record<string, number>>({})
+  const [filter, setFilter] = useState('')
+  const [installing, setInstalling] = useState(false)
+  const [advanced, setAdvanced] = useState(false)
   const [start, setStart] = useState('')
   const [end, setEnd] = useState('')
   const [folder, setFolder] = useState('')
+  const [opts, setOpts] = useState<DownloadOptions>(settings!.downloadOptions)
+  const fileInput = useRef<HTMLInputElement>(null)
+  const sourcesRef = useRef(sources)
+  sourcesRef.current = sources
 
-  const urls = useMemo(() => urlsIn(text), [text])
-  const batch = urls.length > 1
-  const recent = jobs.filter((j) => j.kind === 'download').slice(-4).reverse()
-  const audioOnly = info?.kind === 'single' && !info.hasVideo
-  const effMode = audioOnly ? 'audio' : mode
+  // Remember the chosen options for next time.
+  const firstRun = useRef(true)
+  const ownSave = useRef('')
+  useEffect(() => {
+    if (firstRun.current) return void (firstRun.current = false)
+    const t = setTimeout(() => {
+      ownSave.current = JSON.stringify(opts)
+      void saveSettings({ downloadOptions: opts })
+    }, 500)
+    return () => clearTimeout(t)
+  }, [opts, saveSettings])
+  // Pick up a reset made on the Settings page.
+  const savedOpts = JSON.stringify(settings!.downloadOptions)
+  useEffect(() => {
+    if (savedOpts === ownSave.current) return
+    setOpts((o) => (JSON.stringify(o) === savedOpts ? o : (JSON.parse(savedOpts) as DownloadOptions)))
+  }, [savedOpts])
+  const set = (patch: Partial<DownloadOptions>) => setOpts((o) => ({ ...o, ...patch }))
 
-  const qualities = useMemo(() => {
-    if (!info || info.kind !== 'single' || !info.heights.length) return QUALITIES
-    const max = info.heights[0]
-    return QUALITIES.filter((q) => q.value === 0 || q.value <= max || info.heights.includes(q.value))
-  }, [info])
+  // Formats this device cannot produce fall back to a safe one.
+  useEffect(() => {
+    if (!videoFormats.includes(opts.videoFormat)) set({ videoFormat: 'mp4' })
+    if (!audioFormats.includes(opts.audioFormat)) set({ audioFormat: 'mp3' })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
-  const reset = () => {
-    setInfo(null)
-    setError('')
-    setPicked(new Set())
-  }
+  const patchSource = (key: string, patch: Partial<Source>) => setSources((list) => list.map((s) => (s.key === key ? { ...s, ...patch } : s)))
 
-  async function fetchInfo(value = text) {
-    const list = urlsIn(value)
-    reset()
-    if (list.length !== 1) {
-      if (!list.length) setError('Paste a link that starts with http:// or https://')
-      return
-    }
-    setBusy(true)
+  async function resolve(src: Source) {
+    patchSource(src.key, { status: 'loading', error: undefined })
     try {
-      const i = await window.api.dl.info(list[0])
-      setInfo(i)
-      if (i.entries) setPicked(new Set(i.entries.map((e) => e.id)))
-      if (i.kind === 'single' && i.heights.length && quality > i.heights[0]) setQuality(0)
+      const info = await window.api.dl.info(src.input)
+      if (!sourcesRef.current.some((s) => s.key === src.key)) return
+      const items = toItems(info)
+      patchSource(src.key, { status: 'ready', info, items })
+      // Search results start unticked: the user picks which ones they meant.
+      if (!info.search) setPicked((p) => new Set([...p, ...items.map((i) => `${src.key}:${i.id}`)]))
     } catch (e) {
-      setError(errText(e))
-    } finally {
-      setBusy(false)
+      patchSource(src.key, { status: 'error', error: errText(e) })
     }
   }
+
+  function add(raw: string) {
+    const inputs = parseInput(raw).filter((i) => !sourcesRef.current.some((s) => s.input === i))
+    if (!inputs.length) return
+    const fresh: Source[] = inputs.map((input, n) => ({ key: `${Date.now().toString(36)}${n}`, input, status: 'loading', items: [], open: true }))
+    setSources((list) => [...list, ...fresh])
+    setText('')
+    // A few at a time, so a long list of links does not launch dozens of lookups at once.
+    const queue = [...fresh]
+    const worker = async () => {
+      for (let s = queue.shift(); s; s = queue.shift()) await resolve(s)
+    }
+    for (let i = 0; i < Math.min(3, fresh.length); i++) void worker()
+  }
+
+  function remove(key: string) {
+    setSources((list) => list.filter((s) => s.key !== key))
+    setPicked((p) => new Set([...p].filter((k) => !k.startsWith(key + ':'))))
+  }
+
+  /** Skip the lookup and let the download engine try the link as it is. */
+  function forceAdd(src: Source) {
+    patchSource(src.key, { status: 'ready', items: [{ id: '0', url: src.input, title: src.input }] })
+    setPicked((p) => new Set(p).add(`${src.key}:0`))
+  }
+
+  // Links shared from another app (Android) or noticed on the clipboard are added straight away.
+  useEffect(() => {
+    if (!shared) return
+    useStore.setState({ shared: null })
+    const links = shared.split(/\s+/).filter(isUrl)
+    if (links.length) add(links.join('\n'))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shared])
 
   async function paste() {
-    const clip = (await window.api.util.clipboard()).trim()
-    if (!clip) return
-    setText(clip)
-    void fetchInfo(clip)
-  }
-
-  async function download() {
-    const s = start.trim() ? parseTime(start) : undefined
-    const e = end.trim() ? parseTime(end) : undefined
-    if ((s !== undefined && isNaN(s)) || (e !== undefined && isNaN(e))) return toast('Trim times must look like 1:30 or 0:01:30', 'bad')
-    if (s !== undefined && e !== undefined && e <= s) return toast('Trim end must be after the start', 'bad')
-    const base = {
-      mode: effMode,
-      format: effMode === 'video' ? vFormat : aFormat,
-      quality,
-      audioBitrate: bitrate,
-      subtitles: effMode === 'video' ? subs : ('none' as const),
-      subtitleLangs: subLangs,
-      start: s,
-      end: e,
-      playlist: false,
-      outputDir: folder || undefined
-    }
-    let items: { url: string; title?: string; thumbnail?: string }[]
-    if (batch) items = urls.map((url) => ({ url }))
-    else if (info?.entries) items = info.entries.filter((x) => picked.has(x.id)).map((x) => ({ url: x.url, title: x.title, thumbnail: x.thumbnail }))
-    else if (info) items = [{ url: info.url, title: info.title, thumbnail: info.thumbnail }]
-    else items = urls.map((url) => ({ url }))
-    if (!items.length) return toast('Nothing selected to download', 'bad')
-    try {
-      for (const it of items) await window.api.dl.start({ ...base, ...it })
-      toast(items.length > 1 ? `${items.length} downloads added to the queue` : 'Download started', 'ok')
-      if (items.length > 4) go('activity')
-    } catch (err) {
-      toast(errText(err), 'bad')
-    }
+    const clipText = (await window.api.util.clipboard()).trim()
+    if (!clipText) return toast('The clipboard is empty')
+    add(clipText)
   }
 
   async function install() {
     setInstalling(true)
     try {
       await window.api.engine.installYtdlp()
+      await saveSettings({ engineUpdatedAt: Date.now() })
       await refreshEngine()
       toast('Download engine installed', 'ok')
     } catch (e) {
@@ -123,135 +165,293 @@ export default function Download() {
     }
   }
 
-  // A link shared from another app (Android "Share" menu) is loaded straight away.
-  useEffect(() => {
-    if (!shared) return
-    useStore.setState({ shared: null })
-    const link = urlsIn(shared)[0]
-    if (!link) return
-    setText(link)
-    void fetchInfo(link)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shared])
+  const chosen = useMemo(
+    () => sources.flatMap((s) => s.items.map((item, i) => ({ s, item, i })).filter(({ item }) => picked.has(`${s.key}:${item.id}`))),
+    [sources, picked]
+  )
+  const totalItems = sources.reduce((n, s) => n + s.items.length, 0)
+  const totalTime = chosen.reduce((n, c) => n + (c.item.duration ?? 0), 0)
+  const loading = sources.some((s) => s.status === 'loading')
+  const single = sources.length === 1 && sources[0].info?.kind === 'single' ? sources[0].info : null
+  const audioOnly = !!single && !single.hasVideo
+  const mode = audioOnly ? 'audio' : opts.mode
+  const format = mode === 'video' ? opts.videoFormat : opts.audioFormat
+  const hasPlaylist = sources.some((s) => s.info?.kind === 'playlist' && !s.info.search)
+  const recent = jobs.filter((j) => j.kind === 'download').slice(-4).reverse()
+  const q = filter.trim().toLowerCase()
 
-  const ready = batch || !!info
-  const count = batch ? urls.length : info?.entries ? picked.size : 1
+  const qualities = useMemo(() => {
+    if (!single?.heights.length) return QUALITIES
+    const max = single.heights[0]
+    return QUALITIES.filter((x) => x.value === 0 || x.value <= max || single.heights.includes(x.value))
+  }, [single])
+
+  async function download() {
+    const s = start.trim() ? parseTime(start) : undefined
+    const e = end.trim() ? parseTime(end) : undefined
+    if ((s !== undefined && isNaN(s)) || (e !== undefined && isNaN(e))) return toast('Trim times must look like 1:30 or 0:01:30', 'bad')
+    if (s !== undefined && e !== undefined && e <= s) return toast('Trim end must be after the start', 'bad')
+    if (!chosen.length) return toast('Tick at least one item to download', 'bad')
+    const { videoFormat: _v, audioFormat: _a, ...rest } = opts
+    try {
+      for (const { s: src, item, i } of chosen) {
+        const list = src.info?.kind === 'playlist' && !src.info.search
+        const req: DownloadRequest = {
+          ...rest,
+          mode,
+          format,
+          subtitles: mode === 'video' ? opts.subtitles : 'none',
+          url: item.url,
+          title: item.title,
+          thumbnail: item.thumbnail,
+          start: chosen.length === 1 ? s : undefined,
+          end: chosen.length === 1 ? e : undefined,
+          playlist: false,
+          outputDir: folder || undefined,
+          subfolder: list && opts.playlistFolder ? src.info!.title : undefined,
+          index: list ? i + 1 : undefined
+        }
+        await window.api.dl.start(req)
+      }
+      toast(chosen.length > 1 ? `${chosen.length} downloads added to the queue` : 'Download started', 'ok')
+      setSources([])
+      setPicked(new Set())
+      setStart('')
+      setEnd('')
+      if (chosen.length > 3) go('activity')
+    } catch (err) {
+      toast(errText(err), 'bad')
+    }
+  }
+
+  const toggle = (k: string) => setPicked((p) => { const n = new Set(p); n.has(k) ? n.delete(k) : n.add(k); return n })
+  const setAll = (src: Source, on: boolean) => setPicked((p) => { const n = new Set(p); src.items.forEach((i) => (on ? n.add(`${src.key}:${i.id}`) : n.delete(`${src.key}:${i.id}`))); return n })
 
   return (
     <div>
-      <PageHeader title="Download" subtitle={mobile ? 'Paste or share a link from YouTube, Facebook, Instagram, TikTok and 1,000+ other sites.' : 'Paste a link from YouTube, Facebook, Instagram, TikTok, X and 1,000+ other sites.'} />
+      {/* ---------------------------------------------------------- hero */}
+      <Reveal>
+        <h1 className="text-4xl font-bold leading-[1.05] md:text-6xl">
+          Grab <span className="text-grad">anything.</span>
+        </h1>
+        <p className="mt-3 max-w-xl text-[15px] text-mute">
+          Paste one link or a whole list, drop in a playlist, or just type what you are looking for.
+        </p>
+      </Reveal>
 
-      {engine && !engine.ytdlp && (
-        <div className="card mb-4 flex items-center gap-3 border-accent/40 p-4">
-          <AlertTriangle className="h-5 w-5 shrink-0 text-accent" />
-          <div className="flex-1">
-            <p className="font-medium">The download engine isn’t installed yet</p>
-            <p className="text-xs text-mute">One-time setup, about 35 MB (yt-dlp, open source).</p>
-          </div>
-          <button className="btn-primary" disabled={installing} onClick={install}>
-            {installing ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowDownToLine className="h-4 w-4" />} Install
-          </button>
-        </div>
-      )}
+      <AnimatePresence>
+        {engine && !engine.ytdlp && (
+          <Reveal className="card mt-5 flex items-center gap-3 !border-accent/50 p-4">
+            <AlertTriangle className="h-5 w-5 shrink-0 text-accent3" />
+            <div className="flex-1">
+              <p className="font-semibold">The download engine isn’t installed yet</p>
+              <p className="text-xs text-mute">One-time setup, about 35 MB (yt-dlp, open source).</p>
+            </div>
+            <button className="btn-primary" disabled={installing} onClick={install}>
+              {installing ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowDownToLine className="h-4 w-4" />} Install
+            </button>
+          </Reveal>
+        )}
+      </AnimatePresence>
 
-      <div className="card p-4">
-        <div className="flex flex-wrap gap-2">
+      <Reveal i={1} className={`halo card mt-6 p-2 ${loading ? 'is-busy' : ''}`}>
+        <div className="flex flex-wrap items-start gap-2">
           <div className="relative min-w-full flex-1 md:min-w-0">
-            <Link2 className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-mute" />
+            <Link2 className="pointer-events-none absolute left-3.5 top-3.5 h-5 w-5 text-mute" />
             <textarea
               value={text}
-              rows={batch ? Math.min(6, urls.length + 1) : 1}
+              rows={Math.min(6, Math.max(1, text.split('\n').length))}
               spellCheck={false}
-              placeholder="Paste a video, audio or playlist link — or several links, one per line"
-              aria-label="Links to download"
-              onChange={(e) => {
-                setText(e.target.value)
-                reset()
-              }}
+              placeholder="Paste links (one per line) or type a search…"
+              aria-label="Links or search words"
+              onChange={(e) => setText(e.target.value)}
               onPaste={(e) => {
                 const v = e.clipboardData.getData('text')
-                if (!text.trim() && urlsIn(v).length === 1) setTimeout(() => void fetchInfo(v), 0)
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey && !batch) {
+                if (!text.trim() && v.split(/\s+/).some(isUrl)) {
                   e.preventDefault()
-                  void fetchInfo()
+                  add(v)
                 }
               }}
-              className="field !h-auto min-h-[40px] resize-none py-2.5 pl-9 leading-5"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault()
+                  add(text)
+                }
+              }}
+              className="w-full resize-none rounded-2xl bg-transparent py-3 pl-11 pr-3 text-[15px] leading-6 text-ink outline-none placeholder:text-mute/60"
             />
-            {text && (
-              <button className="absolute right-2 top-2 rounded p-1 text-mute hover:text-ink" aria-label="Clear" onClick={() => { setText(''); reset() }}>
-                <X className="h-4 w-4" />
-              </button>
-            )}
           </div>
-          <button className="btn-soft !h-10 flex-1 md:flex-none" onClick={paste}><ClipboardPaste className="h-4 w-4" /> Paste</button>
-          {!batch && (
-            <button className="btn-primary !h-10 flex-1 md:flex-none" disabled={busy || !urls.length} onClick={() => fetchInfo()}>
-              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />} Fetch
-            </button>
-          )}
+          <button className="btn-soft !h-12 flex-1 !rounded-2xl md:flex-none" onClick={paste}><ClipboardPaste className="h-4 w-4" /> Paste</button>
+          <button className="btn-soft !h-12 !rounded-2xl !px-3.5" title="Import links from a text file" aria-label="Import links from a text file" onClick={() => fileInput.current?.click()}>
+            <FileText className="h-4 w-4" />
+          </button>
+          <button className="btn-primary !h-12 flex-1 !rounded-2xl !px-6 md:flex-none" disabled={!text.trim()} onClick={() => add(text)}>
+            {isUrl(text.trim().split(/\s+/)[0] ?? '') || !text.trim() ? <ArrowDownToLine className="h-4 w-4" /> : <Search className="h-4 w-4" />}
+            {text.trim() && !text.split(/\s+/).some(isUrl) ? 'Search' : 'Add'}
+          </button>
+          <input
+            ref={fileInput}
+            type="file"
+            accept=".txt,.csv,.md,text/plain"
+            hidden
+            onChange={async (e) => {
+              const f = e.target.files?.[0]
+              e.target.value = ''
+              if (!f) return
+              const links = (await f.text()).split(/\s+/).filter(isUrl)
+              if (!links.length) return toast('No links found in that file', 'bad')
+              add(links.join('\n'))
+              toast(`${links.length} links imported`, 'ok')
+            }}
+          />
         </div>
-        {error && <p className="mt-3 flex items-start gap-2 text-sm text-bad"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /><span className="select-text">{error}</span></p>}
-        {batch && <p className="mt-3 text-xs text-mute">{urls.length} links detected — the options below apply to all of them.</p>}
-      </div>
+      </Reveal>
 
-      {info && (
-        <div className="card fade-in mt-4 overflow-hidden">
-          <div className="flex gap-3 p-4 md:gap-4">
-            {info.thumbnail ? (
-              <img src={info.thumbnail} alt="" className="h-16 w-28 shrink-0 rounded-xl bg-raised object-cover md:h-24 md:w-40" />
-            ) : (
-              <div className="grid h-16 w-28 shrink-0 place-items-center rounded-xl bg-raised text-mute md:h-24 md:w-40"><Video className="h-8 w-8" /></div>
-            )}
-            <div className="min-w-0 flex-1">
-              <p className="line-clamp-2 select-text text-base font-semibold leading-snug">{info.title}</p>
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {info.site && <span className="chip">{info.site}</span>}
-                {info.uploader && <span className="chip"><User className="h-3 w-3" />{info.uploader}</span>}
-                {info.duration ? <span className="chip"><Clock className="h-3 w-3" />{fmtTime(Math.round(info.duration))}</span> : null}
-                {info.kind === 'playlist' && <span className="chip"><ListVideo className="h-3 w-3" />{info.entries?.length} items</span>}
-                {info.kind === 'single' && info.heights[0] && <span className="chip">up to {info.heights[0]}p</span>}
-                {audioOnly && <span className="chip">Audio only</span>}
-              </div>
-            </div>
+      <AnimatePresence>
+        {clip && !sources.some((s) => s.input === clip) && (
+          <Reveal className="mt-3 flex items-center gap-2 text-sm">
+            <span className="chip max-w-[70%] !py-1"><ClipboardPaste className="h-3.5 w-3.5 shrink-0 text-accent" /><span className="truncate">Copied link: {clip}</span></span>
+            <button className="btn-soft !h-8 !px-3 text-xs" onClick={() => { add(clip); useStore.setState({ clip: null }) }}>Add it</button>
+            <button className="btn-ghost !h-8 !px-2" aria-label="Dismiss" onClick={() => useStore.setState({ clip: null })}><X className="h-3.5 w-3.5" /></button>
+          </Reveal>
+        )}
+      </AnimatePresence>
+
+      {!sources.length && (
+        <Reveal i={2} className="marquee-wrap mt-7" >
+          <div className="marquee gap-2 pr-2" aria-hidden>
+            {[...SITES, ...SITES].map((s, i) => <span key={i} className="chip !px-3.5 !py-1.5 !text-[13px]">{s}</span>)}
+            <span className="chip !px-3.5 !py-1.5 !text-[13px]">+1,000 more</span>
           </div>
-          {info.entries && (
-            <div className="border-t border-line">
-              <div className="flex items-center justify-between px-4 py-2 text-xs text-mute">
-                <span>{picked.size} of {info.entries.length} selected</span>
-                <span className="flex gap-3">
-                  <button className="hover:text-ink" onClick={() => setPicked(new Set(info.entries!.map((e) => e.id)))}>Select all</button>
-                  <button className="hover:text-ink" onClick={() => setPicked(new Set())}>Select none</button>
-                </span>
-              </div>
-              <div className="max-h-56 overflow-y-auto px-2 pb-2">
-                {info.entries.map((e, i) => (
-                  <label key={e.id} className="flex cursor-pointer items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-raised">
-                    <input
-                      type="checkbox"
-                      className="h-4 w-4 accent-[rgb(var(--accent))]"
-                      checked={picked.has(e.id)}
-                      onChange={() => setPicked((p) => { const n = new Set(p); n.has(e.id) ? n.delete(e.id) : n.add(e.id); return n })}
-                    />
-                    <span className="w-6 text-right text-xs text-mute">{i + 1}</span>
-                    <span className="flex-1 truncate">{e.title}</span>
-                    {e.duration ? <span className="text-xs text-mute">{fmtTime(Math.round(e.duration))}</span> : null}
-                  </label>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
+          <span className="sr-only">Works with {SITES.join(', ')} and over 1,000 more sites.</span>
+        </Reveal>
       )}
 
-      {ready && (
-        <div className="card fade-in mt-4 p-4">
-          <div className="mb-4 flex items-center justify-between">
+      {/* --------------------------------------------------------- queue */}
+      {sources.length > 0 && (
+        <Reveal className="mt-6">
+          <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-2">
+            <h2 className="font-display text-lg font-semibold">
+              Your list <span className="text-mute">· {chosen.length} of {totalItems} selected</span>
+            </h2>
+            {totalTime > 0 && <span className="chip"><Clock className="h-3 w-3" />{fmtTime(Math.round(totalTime))}</span>}
+            <span className="flex-1" />
+            {totalItems > 8 && (
+              <div className="relative w-full md:w-52">
+                <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-mute" />
+                <input className="field !h-9 pl-9" placeholder="Filter titles" aria-label="Filter titles" value={filter} onChange={(e) => setFilter(e.target.value)} />
+              </div>
+            )}
+            <button className="btn-ghost !h-9 !px-3 text-xs" onClick={() => { setSources([]); setPicked(new Set()) }}><Trash2 className="h-3.5 w-3.5" /> Clear</button>
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <AnimatePresence initial={false}>
+              {sources.map((src) => {
+                const group = src.items.length > 1 || src.info?.kind === 'playlist'
+                const rows = src.items.map((item, i) => ({ item, i })).filter(({ item }) => !q || item.title.toLowerCase().includes(q))
+                const limit = shown[src.key] ?? SHOW_STEP
+                const count = src.items.filter((i) => picked.has(`${src.key}:${i.id}`)).length
+                return (
+                  <motion.div
+                    key={src.key}
+                    layout="position"
+                    initial={{ opacity: 0, y: 16, scale: 0.98 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, x: -40, transition: { duration: 0.2 } }}
+                    transition={{ duration: 0.4, ease: EASE }}
+                    className="card overflow-hidden !rounded-2xl"
+                  >
+                    {src.status === 'loading' && (
+                      <div className="flex items-center gap-3 p-3">
+                        <div className="skeleton h-12 w-20 shrink-0" />
+                        <div className="min-w-0 flex-1">
+                          <div className="skeleton h-3.5 w-2/3" />
+                          <p className="mt-2 truncate text-xs text-mute">{isUrl(src.input) ? src.input : `Searching for “${src.input}”…`}</p>
+                        </div>
+                        <button className="btn-ghost !h-9 !px-2.5" aria-label="Remove" onClick={() => remove(src.key)}><X className="h-4 w-4" /></button>
+                      </div>
+                    )}
+                    {src.status === 'error' && (
+                      <div className="flex items-start gap-3 p-3">
+                        <AlertTriangle className="mt-1 h-5 w-5 shrink-0 text-bad" />
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-medium">{src.input}</p>
+                          <p className="mt-0.5 line-clamp-2 select-text text-xs text-bad">{src.error}</p>
+                        </div>
+                        <button className="btn-ghost !h-9 !px-2.5" title="Try again" aria-label="Try again" onClick={() => void resolve(src)}><RotateCw className="h-4 w-4" /></button>
+                        {isUrl(src.input) && <button className="btn-soft !h-9 !px-3 text-xs" onClick={() => forceAdd(src)}>Download anyway</button>}
+                        <button className="btn-ghost !h-9 !px-2.5" aria-label="Remove" onClick={() => remove(src.key)}><X className="h-4 w-4" /></button>
+                      </div>
+                    )}
+                    {src.status === 'ready' && group && (
+                      <div className="flex items-center gap-3 border-b border-line/60 p-3">
+                        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-accent" style={{ background: 'rgb(var(--accent) / 0.14)' }}>
+                          {src.info?.search ? <Search className="h-5 w-5" /> : <ListVideo className="h-5 w-5" />}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate font-semibold">{src.info?.search ? `Results for “${src.input}”` : src.info?.title}</p>
+                          <p className="text-xs text-mute">{count} of {src.items.length} selected{src.info?.uploader ? ` · ${src.info.uploader}` : ''}</p>
+                        </div>
+                        <button className="btn-ghost !h-8 !px-2.5 text-xs" onClick={() => setAll(src, count !== src.items.length)}>{count === src.items.length ? 'None' : 'All'}</button>
+                        <button className="btn-ghost !h-8 !px-2" aria-label={src.open ? 'Collapse' : 'Expand'} aria-expanded={src.open} onClick={() => patchSource(src.key, { open: !src.open })}>
+                          <motion.span animate={{ rotate: src.open ? 180 : 0 }}><ChevronDown className="h-4 w-4" /></motion.span>
+                        </button>
+                        <button className="btn-ghost !h-8 !px-2" aria-label="Remove" onClick={() => remove(src.key)}><X className="h-4 w-4" /></button>
+                      </div>
+                    )}
+                    {src.status === 'ready' && (!group || src.open) && (
+                      <div className={group ? 'max-h-80 overflow-y-auto p-1.5' : 'p-1.5'}>
+                        {rows.slice(0, limit).map(({ item, i }) => {
+                          const k = `${src.key}:${item.id}`
+                          const on = picked.has(k)
+                          return (
+                            <label key={item.id} className={`flex cursor-pointer items-center gap-3 rounded-xl px-2 py-1.5 transition-colors hover:bg-raised/60 ${on ? '' : 'opacity-60'}`}>
+                              <input type="checkbox" className="h-4 w-4 shrink-0 accent-[rgb(var(--accent))]" checked={on} onChange={() => toggle(k)} />
+                              {group && <span className="w-6 shrink-0 text-right text-xs tabular-nums text-mute">{i + 1}</span>}
+                              {item.thumbnail ? (
+                                <img src={item.thumbnail} alt="" loading="lazy" className={`shrink-0 rounded-lg bg-raised object-cover ${group ? 'h-9 w-16' : 'h-14 w-24 md:h-16 md:w-28'}`} />
+                              ) : (
+                                <span className={`grid shrink-0 place-items-center rounded-lg bg-raised text-mute ${group ? 'h-9 w-16' : 'h-14 w-24 md:h-16 md:w-28'}`}><Video className="h-4 w-4" /></span>
+                              )}
+                              <span className="min-w-0 flex-1">
+                                <span className={`block select-text ${group ? 'truncate' : 'line-clamp-2 font-semibold'}`}>{item.title}</span>
+                                {!group && (
+                                  <span className="mt-1 flex flex-wrap gap-1.5">
+                                    {src.info?.site && <span className="chip">{src.info.site}</span>}
+                                    {item.uploader && <span className="chip"><User className="h-3 w-3" />{item.uploader}</span>}
+                                    {src.info?.heights[0] ? <span className="chip">up to {src.info.heights[0]}p</span> : null}
+                                    {src.info && !src.info.hasVideo && <span className="chip">Audio only</span>}
+                                  </span>
+                                )}
+                                {group && item.uploader && <span className="block truncate text-xs text-mute">{item.uploader}</span>}
+                              </span>
+                              {item.duration ? <span className="shrink-0 text-xs tabular-nums text-mute">{fmtTime(Math.round(item.duration))}</span> : null}
+                              {!group && <button className="btn-ghost !h-9 !px-2.5" aria-label="Remove" onClick={(e) => { e.preventDefault(); remove(src.key) }}><X className="h-4 w-4" /></button>}
+                            </label>
+                          )
+                        })}
+                        {rows.length > limit && (
+                          <button className="btn-ghost mt-1 w-full text-xs" onClick={() => setShown((x) => ({ ...x, [src.key]: limit + SHOW_STEP }))}>Show {Math.min(SHOW_STEP, rows.length - limit)} more of {rows.length}</button>
+                        )}
+                        {!rows.length && <p className="p-3 text-center text-xs text-mute">No titles match the filter.</p>}
+                      </div>
+                    )}
+                  </motion.div>
+                )
+              })}
+            </AnimatePresence>
+          </div>
+        </Reveal>
+      )}
+
+      {/* ------------------------------------------------------- options */}
+      {sources.length > 0 && (
+        <Reveal i={1} className="card card-glow mt-4 p-4 md:p-5">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <Segmented<'video' | 'audio'>
-              value={effMode}
-              onChange={setMode}
+              value={mode}
+              onChange={(m) => set({ mode: m })}
               options={[
                 ...(audioOnly ? [] : [{ value: 'video' as const, label: <><Video className="h-4 w-4" /> Video</> }]),
                 { value: 'audio' as const, label: <><Music className="h-4 w-4" /> Audio</> }
@@ -260,72 +460,189 @@ export default function Download() {
             {mobile ? (
               <span className="flex min-w-0 items-center gap-1.5 text-xs text-mute"><FolderOpen className="h-4 w-4 shrink-0" /> <span className="truncate">{settings?.outputDir}</span></span>
             ) : (
-              <button className="btn-ghost max-w-[50%]" title="Choose where to save" onClick={async () => { const f = await window.api.dialog.pickFolder(); if (f) setFolder(f) }}>
+              <button className="btn-ghost max-w-[55%] !h-9" title="Choose where to save" onClick={async () => { const f = await window.api.dialog.pickFolder(); if (f) setFolder(f) }}>
                 <FolderOpen className="h-4 w-4 shrink-0" /> <span className="truncate">{folder || settings?.outputDir}</span>
               </button>
             )}
           </div>
+
+          <div className="mb-4 flex flex-wrap gap-2">
+            {PRESETS.filter((p) => !audioOnly || p.set.mode === 'audio').map((p) => {
+              const on = Object.entries(p.set).every(([k, v]) => opts[k as keyof DownloadOptions] === v)
+              return (
+                <button
+                  key={p.label}
+                  onClick={() => set(p.set)}
+                  aria-pressed={on}
+                  className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-all active:scale-95 ${on ? 'border-transparent bg-brand text-white shadow-lg shadow-accent2/30' : 'border-line/80 text-mute hover:border-accent/60 hover:text-ink'}`}
+                >
+                  <p.icon className="h-3.5 w-3.5" /> {p.label}
+                </button>
+              )
+            })}
+          </div>
+
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-            {effMode === 'video' ? (
+            {mode === 'video' ? (
               <>
                 <Field label="Format">
-                  <select className="field" value={vFormat} onChange={(e) => setVFormat(e.target.value)}>
+                  <select className="field" value={opts.videoFormat} onChange={(e) => set({ videoFormat: e.target.value })}>
                     {videoFormats.map((f) => <option key={f} value={f}>{f.toUpperCase()}</option>)}
                   </select>
                 </Field>
                 <Field label="Quality">
-                  <select className="field" value={quality} onChange={(e) => setQuality(Number(e.target.value))}>
-                    {qualities.map((q) => <option key={q.value} value={q.value}>{q.label}</option>)}
+                  <select className="field" value={opts.quality} onChange={(e) => set({ quality: Number(e.target.value) })}>
+                    {qualities.map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}
+                  </select>
+                </Field>
+                <Field label="Playback">
+                  <select className="field" value={opts.vcodec} onChange={(e) => set({ vcodec: e.target.value as DownloadOptions['vcodec'] })}>
+                    <option value="h264">Plays everywhere (H.264)</option>
+                    <option value="auto">Best picture (any codec)</option>
+                    <option value="h265">H.265 / HEVC</option>
+                    <option value="vp9">VP9</option>
+                    <option value="av1">AV1</option>
                   </select>
                 </Field>
                 <Field label="Subtitles">
-                  <select className="field" value={subs} onChange={(e) => setSubs(e.target.value as DownloadRequest['subtitles'])}>
+                  <select className="field" value={opts.subtitles} onChange={(e) => set({ subtitles: e.target.value as DownloadOptions['subtitles'] })}>
                     <option value="none">None</option>
-                    <option value="embed">Embed in video</option>
-                    <option value="file">Save as .srt file</option>
+                    <option value="embed">Inside the video</option>
+                    <option value="file">Separate file</option>
                   </select>
-                </Field>
-                <Field label="Subtitle languages">
-                  <input className="field" value={subLangs} disabled={subs === 'none'} onChange={(e) => setSubLangs(e.target.value)} placeholder="en.*,es" />
                 </Field>
               </>
             ) : (
               <>
                 <Field label="Format">
-                  <select className="field" value={aFormat} onChange={(e) => setAFormat(e.target.value)}>
+                  <select className="field" value={opts.audioFormat} onChange={(e) => set({ audioFormat: e.target.value })}>
                     {audioFormats.map((f) => <option key={f} value={f}>{f.toUpperCase()}</option>)}
                   </select>
                 </Field>
                 <Field label="Bitrate">
-                  <select className="field" value={bitrate} disabled={['wav', 'flac', 'aiff', 'alac', 'mka'].includes(aFormat)} onChange={(e) => setBitrate(Number(e.target.value))}>
+                  <select className="field" value={opts.audioBitrate} disabled={['wav', 'flac', 'aiff', 'alac', 'mka'].includes(opts.audioFormat)} onChange={(e) => set({ audioBitrate: Number(e.target.value) })}>
                     {AUDIO_BITRATES.map((b) => <option key={b.value} value={b.value}>{b.label}</option>)}
                   </select>
                 </Field>
-                <div className="col-span-2 hidden md:block" />
               </>
             )}
-            <Field label="Trim start (optional)">
-              <input className="field" value={start} onChange={(e) => setStart(e.target.value)} placeholder="0:00" />
-            </Field>
-            <Field label="Trim end (optional)">
-              <input className="field" value={end} onChange={(e) => setEnd(e.target.value)} placeholder={info?.duration ? fmtTime(Math.round(info.duration)) : 'end'} />
-            </Field>
-            <div className="col-span-2 flex items-end justify-end">
-              <button className="btn-primary !h-10 w-full px-6 md:w-auto" disabled={!engine?.ytdlp || count === 0} onClick={download}>
-                <ArrowDownToLine className="h-4 w-4" /> Download{count > 1 ? ` ${count} items` : ''}
-              </button>
-            </div>
           </div>
-        </div>
+          {mode === 'video' && opts.vcodec === 'h264' && opts.videoFormat !== 'webm' && (opts.quality === 0 || opts.quality > 1080) && (
+            <p className="mt-2 text-xs text-mute">“Plays everywhere” tops out at 1080p on most sites. For 4K or 8K choose “Best picture” — those files may need a player such as VLC.</p>
+          )}
+
+          <div className="mt-4">
+            <Accordion title="More options" open={advanced} onToggle={() => setAdvanced((v) => !v)}>
+              <div className="flex flex-col gap-5 pt-4">
+                <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+                  {mode === 'video' && (
+                    <Field label="Frame rate">
+                      <select className="field" value={opts.fps} onChange={(e) => set({ fps: Number(e.target.value) })}>
+                        <option value={0}>Highest</option>
+                        <option value={60}>Up to 60 fps</option>
+                        <option value={30}>Up to 30 fps</option>
+                        <option value={24}>Up to 24 fps</option>
+                      </select>
+                    </Field>
+                  )}
+                  {mode === 'video' && opts.subtitles !== 'none' && (
+                    <>
+                      <Field label="Subtitle languages" hint="e.g. en.*,es,fr or all">
+                        <input className="field" value={opts.subtitleLangs} onChange={(e) => set({ subtitleLangs: e.target.value })} placeholder="en.*" />
+                      </Field>
+                      <Field label="Subtitle file type">
+                        <select className="field" value={opts.subFormat} disabled={opts.subtitles !== 'file'} onChange={(e) => set({ subFormat: e.target.value as DownloadOptions['subFormat'] })}>
+                          <option value="srt">SRT</option>
+                          <option value="vtt">VTT</option>
+                          <option value="ass">ASS</option>
+                        </select>
+                      </Field>
+                    </>
+                  )}
+                  {chosen.length === 1 && (
+                    <>
+                      <Field label="Trim start">
+                        <input className="field" value={start} onChange={(e) => setStart(e.target.value)} placeholder="0:00" />
+                      </Field>
+                      <Field label="Trim end">
+                        <input className="field" value={end} onChange={(e) => setEnd(e.target.value)} placeholder={chosen[0].item.duration ? fmtTime(Math.round(chosen[0].item.duration)) : 'end'} />
+                      </Field>
+                    </>
+                  )}
+                </div>
+
+                <div>
+                  <span className="label">Include</span>
+                  <div className="flex flex-wrap gap-2">
+                    <Pill checked={opts.embedMetadata} onChange={(v) => set({ embedMetadata: v })} title="Title, artist and date tags">Tags</Pill>
+                    <Pill checked={opts.embedThumbnail} onChange={(v) => set({ embedThumbnail: v })} title="Works with MP3, M4A, OPUS, FLAC, MP4 and MKV">Cover art</Pill>
+                    <Pill checked={opts.embedChapters} onChange={(v) => set({ embedChapters: v })}>Chapter markers</Pill>
+                    {mode === 'video' && opts.subtitles !== 'none' && <Pill checked={opts.autoSubs} onChange={(v) => set({ autoSubs: v })}>Auto-generated captions</Pill>}
+                    <Pill checked={opts.saveThumbnail} onChange={(v) => set({ saveThumbnail: v })}>Thumbnail as image</Pill>
+                    <Pill checked={opts.saveDescription} onChange={(v) => set({ saveDescription: v })}>Description as text</Pill>
+                    <Pill checked={opts.splitChapters} onChange={(v) => set({ splitChapters: v })} title="Also saves each chapter as its own file">One file per chapter</Pill>
+                    <Pill checked={opts.liveFromStart} onChange={(v) => set({ liveFromStart: v })} title="For live streams that are still running">Live from the start</Pill>
+                  </div>
+                </div>
+
+                {hasPlaylist && (
+                  <div>
+                    <span className="label">Playlists</span>
+                    <div className="flex flex-wrap gap-2">
+                      <Pill checked={opts.playlistFolder} onChange={(v) => set({ playlistFolder: v })}>Folder per playlist</Pill>
+                      <Pill checked={opts.numbering} onChange={(v) => set({ numbering: v })}>Number the files</Pill>
+                    </div>
+                  </div>
+                )}
+
+                <div>
+                  <span className="label">Skip parts of YouTube videos (SponsorBlock)</span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Segmented<DownloadOptions['sponsorBlock']>
+                      value={opts.sponsorBlock}
+                      onChange={(v) => set({ sponsorBlock: v })}
+                      options={[{ value: 'off', label: 'Off' }, { value: 'remove', label: 'Cut out' }, { value: 'mark', label: 'Mark as chapters' }]}
+                    />
+                  </div>
+                  {opts.sponsorBlock !== 'off' && (
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {SPONSOR_CATEGORIES.map((c) => (
+                        <Pill
+                          key={c.id}
+                          checked={opts.sponsorCategories.includes(c.id)}
+                          onChange={(v) => set({ sponsorCategories: v ? [...opts.sponsorCategories, c.id] : opts.sponsorCategories.filter((x) => x !== c.id) })}
+                        >
+                          {c.label}
+                        </Pill>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <p className="text-xs text-mute">Speed limit, proxy, sign-in cookies, file names and other download behaviour are in <button className="text-accent underline" onClick={() => go('settings')}>Settings</button>.</p>
+              </div>
+            </Accordion>
+          </div>
+
+          <motion.button
+            whileTap={{ scale: 0.97 }}
+            className="btn-primary mt-5 !h-14 w-full !rounded-2xl text-base"
+            disabled={!engine?.ytdlp || !chosen.length}
+            onClick={download}
+          >
+            <ArrowDownToLine className="h-5 w-5" />
+            {chosen.length > 1 ? `Download ${chosen.length} items` : 'Download'}
+            <span className="font-normal opacity-80">· {format.toUpperCase()}{mode === 'video' && opts.quality ? ` ${opts.quality}p` : ''}</span>
+          </motion.button>
+        </Reveal>
       )}
 
       {recent.length > 0 && (
-        <div className="mt-6">
+        <div className="mt-8">
           <div className="mb-2 flex items-center justify-between">
             <h2 className="text-xs font-semibold uppercase tracking-wider text-mute">Recent downloads</h2>
-            <button className="text-xs text-mute hover:text-ink" onClick={() => go('activity')}>View all</button>
+            <button className="text-xs font-semibold text-mute hover:text-ink" onClick={() => go('activity')}>View all</button>
           </div>
-          <div className="flex flex-col gap-2">{recent.map((j) => <JobRow key={j.id} job={j} />)}</div>
+          <div className="flex flex-col gap-2"><AnimatePresence initial={false}>{recent.map((j) => <JobRow key={j.id} job={j} />)}</AnimatePresence></div>
         </div>
       )}
     </div>

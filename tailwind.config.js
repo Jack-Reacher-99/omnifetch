@@ -13,11 +13,13 @@ module.exports = {
         mute: 'rgb(var(--mute) / <alpha-value>)',
         accent: 'rgb(var(--accent) / <alpha-value>)',
         accent2: 'rgb(var(--accent2) / <alpha-value>)',
+        accent3: 'rgb(var(--accent3) / <alpha-value>)',
         ok: 'rgb(var(--ok) / <alpha-value>)',
         bad: 'rgb(var(--bad) / <alpha-value>)'
       },
       fontFamily: {
-        sans: ['Inter', 'system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'sans-serif']
+        sans: ['Inter Variable', 'system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'sans-serif'],
+        display: ['Space Grotesk Variable', 'Inter Variable', 'system-ui', 'sans-serif']
       }
     }
   },

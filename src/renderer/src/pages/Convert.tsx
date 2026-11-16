@@ -3,7 +3,7 @@ import { Braces, FileOutput, FileQuestion, FileSpreadsheet, FileText, Film, Imag
 import type { ConvertOptions, FileCategory, FileTargets, TargetFormat } from '@shared/types'
 import { AUDIO_BITRATES, AUDIO_FORMATS, extOf, fmtBytes } from '@shared/formats'
 import { errText, useStore } from '../store'
-import { DropZone, Field, PageHeader } from '../components/ui'
+import { DropZone, Field, PageHeader, Reveal } from '../components/ui'
 
 const CAT: Record<FileCategory, { label: string; icon: typeof Film }> = {
   video: { label: 'Videos', icon: Film },
@@ -77,7 +77,7 @@ export default function Convert() {
         const audioTarget = AUDIO_FORMATS.includes(target)
         const canMerge = list.length > 1 && (cat === 'image' || (cat === 'document' && list.every((f) => extOf(f.path) === 'pdf')))
         return (
-          <div key={cat} className="card fade-in mt-4">
+          <Reveal key={cat} className="card mt-4">
             <div className="flex items-center gap-2 border-b border-line px-4 py-3">
               <Icon className="h-4 w-4 text-accent" />
               <h2 className="font-semibold">{label}</h2>
@@ -173,7 +173,7 @@ export default function Convert() {
                 </p>
               )}
             </div>
-          </div>
+          </Reveal>
         )
       })}
     </div>

@@ -1,5 +1,5 @@
 // yt-dlp command building and output parsing shared by the desktop and Android apps.
-import type { DownloadRequest, MediaEntry, MediaInfo, Settings } from './types'
+import type { DownloadOptions, DownloadRequest, MediaEntry, MediaInfo, Settings } from './types'
 
 export function assertUrl(url: string): string {
   const u = url.trim()
@@ -7,8 +7,14 @@ export function assertUrl(url: string): string {
   return u
 }
 
-/** Arguments for reading a link's details as JSON. */
-export const infoArgs = (url: string) => ['-J', '--flat-playlist', '--no-playlist', '--no-warnings', assertUrl(url)]
+export const isUrl = (text: string) => /^https?:\/\/\S+$/i.test(text.trim())
+
+/** Arguments for reading a link's details as JSON. Plain words are treated as a YouTube search. */
+export function infoArgs(input: string): string[] {
+  const t = input.trim()
+  if (!t) throw new Error('Paste a link or type something to search for')
+  return ['-J', '--flat-playlist', '--no-playlist', '--no-warnings', isUrl(t) ? t : `ytsearch15:${t.replace(/^[-:]+/, '')}`]
+}
 
 const thumbOf = (j: Record<string, any>): string | undefined =>
   j.thumbnail ?? (Array.isArray(j.thumbnails) && j.thumbnails.length ? j.thumbnails[j.thumbnails.length - 1].url : undefined)
@@ -36,7 +42,8 @@ export function parseInfo(j: Record<string, any>, url: string): MediaInfo {
       heights: [],
       hasVideo: true,
       subtitles: [],
-      entries
+      entries,
+      search: /search/i.test(String(j.extractor ?? '')) || String(j.id ?? '').startsWith('ytsearch') || !isUrl(url)
     }
   }
   const formats: any[] = j.formats ?? []
@@ -70,6 +77,60 @@ const SUBS_OK = ['mp4', 'mkv', 'webm', 'mov', 'm4v']
 export const NATIVE_VIDEO_FORMATS = Object.keys(YT_MERGE)
 export const NATIVE_AUDIO_FORMATS = Object.keys(YT_AUDIO)
 
+export const SPONSOR_CATEGORIES = [
+  { id: 'sponsor', label: 'Sponsors' },
+  { id: 'selfpromo', label: 'Self-promotion' },
+  { id: 'interaction', label: 'Subscribe reminders' },
+  { id: 'intro', label: 'Intros' },
+  { id: 'outro', label: 'Outros & credits' },
+  { id: 'preview', label: 'Previews & recaps' },
+  { id: 'music_offtopic', label: 'Non-music parts' },
+  { id: 'filler', label: 'Filler' }
+]
+
+export const DEFAULT_OPTIONS: DownloadOptions = {
+  mode: 'video',
+  videoFormat: 'mp4',
+  audioFormat: 'mp3',
+  quality: 0,
+  fps: 0,
+  vcodec: 'h264',
+  audioBitrate: 0,
+  subtitles: 'none',
+  subtitleLangs: 'en.*',
+  autoSubs: true,
+  subFormat: 'srt',
+  embedMetadata: true,
+  embedThumbnail: false,
+  saveThumbnail: false,
+  embedChapters: true,
+  splitChapters: false,
+  saveDescription: false,
+  sponsorBlock: 'off',
+  sponsorCategories: ['sponsor'],
+  playlistFolder: true,
+  numbering: true,
+  liveFromStart: false
+}
+
+/** Split a command-line style string into arguments, honouring quotes. */
+export function splitArgs(text: string): string[] {
+  const out: string[] = []
+  const re = /"([^"]*)"|'([^']*)'|(\S+)/g
+  for (let m = re.exec(text); m; m = re.exec(text)) out.push(m[1] ?? m[2] ?? m[3])
+  return out
+}
+
+type NetSettings = Pick<Settings, 'rateLimit' | 'proxy' | 'fragments' | 'retries' | 'forceIpv4' | 'restrictFilenames'>
+
+/** Arguments every yt-dlp call shares: output style and network behaviour. */
+export function baseArgs(s: NetSettings): string[] {
+  const a = ['--color', 'never', '--socket-timeout', '30', '--no-mtime']
+  if (s.proxy.trim()) a.push('--proxy', s.proxy.trim())
+  if (s.forceIpv4) a.push('-4')
+  return a
+}
+
 export interface BuildEnv {
   /** Arguments every call shares (network, ffmpeg location, ...). */
   common: string[]
@@ -77,14 +138,25 @@ export interface BuildEnv {
   dir: string
   /** Whether the app can convert the result itself afterwards (desktop). */
   canConvert: boolean
+  /** File that remembers finished downloads, when that setting is on. */
+  archive?: string
 }
+
+const safeName = (s: string) => s.replace(/[<>:"/\\|?*\x00-\x1f%]/g, '_').replace(/^\.+/, '').trim().slice(0, 100) || 'Playlist'
+const VCODEC = { h264: 'h264', h265: 'h265', vp9: 'vp9', av1: 'av01' }
 
 export function buildDownloadArgs(
   req: DownloadRequest,
-  s: Pick<Settings, 'filenameTemplate' | 'rateLimit' | 'embedMetadata' | 'embedThumbnail' | 'sponsorBlock'>,
+  s: Pick<Settings, 'filenameTemplate' | 'extraArgs' | 'skipDownloaded'> & NetSettings,
   env: BuildEnv
 ): { args: string[]; needsConvert: boolean } {
   const tpl = (s.filenameTemplate.trim() || '%(title).150B [%(id)s]') + '.%(ext)s'
+  let out = tpl
+  if (req.playlist) out = `%(playlist_title,title).100B/${req.numbering ? '%(playlist_index|0)02d - ' : ''}${tpl}`
+  else {
+    if (req.numbering && req.index) out = `${String(req.index).padStart(2, '0')} - ${out}`
+    if (req.subfolder) out = `${safeName(req.subfolder)}/${out}`
+  }
   const args = [
     ...env.common,
     '--newline',
@@ -99,12 +171,25 @@ export function buildDownloadArgs(
     '-P',
     env.dir,
     '-o',
-    req.playlist ? `%(playlist_title,title).100B/%(playlist_index|0)02d - ${tpl}` : tpl,
-    req.playlist ? '--yes-playlist' : '--no-playlist'
+    out,
+    req.playlist ? '--yes-playlist' : '--no-playlist',
+    '-N',
+    String(Math.min(16, Math.max(1, Math.round(s.fragments) || 1))),
+    '--retries',
+    String(Math.min(50, Math.max(0, Math.round(s.retries) || 0)))
   ]
   if (s.rateLimit.trim()) args.push('-r', s.rateLimit.trim())
-  if (s.embedMetadata) args.push('--embed-metadata')
-  if (s.sponsorBlock) args.push('--sponsorblock-remove', 'sponsor')
+  if (s.restrictFilenames) args.push('--restrict-filenames')
+  if (s.skipDownloaded && env.archive) args.push('--download-archive', env.archive)
+  if (req.embedMetadata) args.push('--embed-metadata')
+  if (req.embedChapters) args.push('--embed-chapters')
+  if (req.splitChapters) args.push('--split-chapters')
+  if (req.saveThumbnail) args.push('--write-thumbnail', '--convert-thumbnails', 'jpg')
+  if (req.saveDescription) args.push('--write-description')
+  if (req.liveFromStart) args.push('--live-from-start')
+  if (req.sponsorBlock !== 'off' && req.sponsorCategories.length) {
+    args.push(req.sponsorBlock === 'remove' ? '--sponsorblock-remove' : '--sponsorblock-mark', req.sponsorCategories.join(','))
+  }
 
   let needsConvert = false
   if (req.mode === 'audio') {
@@ -117,7 +202,13 @@ export function buildDownloadArgs(
     const merge = YT_MERGE[req.format]
     if (!merge && !env.canConvert) throw new Error(`${req.format.toUpperCase()} video is not available on this device`)
     const sort: string[] = []
+    // A chosen codec ranks above resolution: that is what makes the file play in ordinary players.
+    // (YouTube's highest resolutions exist only in AV1/VP9, which many built-in players cannot open.)
+    const codec = req.format === 'webm' || req.vcodec === 'auto' ? null : VCODEC[req.vcodec]
+    if (codec) sort.push(`vcodec:${codec}`)
     if (req.quality) sort.push(`res:${req.quality}`)
+    if (req.fps) sort.push(`fps:${req.fps}`)
+    if (codec === 'h264' || codec === 'h265') sort.push('acodec:aac')
     if (['mp4', 'mov', 'm4v'].includes(req.format)) sort.push('ext:mp4:m4a')
     if (req.format === 'webm') sort.push('ext:webm:webm')
     args.push('-f', 'bv*+ba/b')
@@ -127,19 +218,20 @@ export function buildDownloadArgs(
     // Without our own conversion step, let yt-dlp change the container of single-file sources.
     if (!env.canConvert && req.format !== 'webm') args.push('--remux-video', req.format)
     if (req.subtitles !== 'none') {
-      args.push('--sub-langs', req.subtitleLangs.trim() || 'en.*', '--write-auto-subs')
+      args.push('--sub-langs', req.subtitleLangs.trim() || 'en.*')
+      if (req.autoSubs) args.push('--write-auto-subs')
       if (req.subtitles === 'embed' && SUBS_OK.includes(req.format) && !needsConvert) args.push('--embed-subs')
-      else args.push('--write-subs', '--convert-subs', 'srt')
+      else args.push('--write-subs', '--convert-subs', req.subFormat)
     }
   }
-  if (s.embedThumbnail && THUMB_OK.includes(req.format) && !needsConvert) args.push('--embed-thumbnail')
+  if (req.embedThumbnail && THUMB_OK.includes(req.format) && !needsConvert) args.push('--embed-thumbnail')
 
   if (req.start !== undefined || req.end !== undefined) {
     const a = Math.max(0, req.start ?? 0)
     const b = req.end !== undefined && req.end > a ? String(req.end) : 'inf'
     args.push('--download-sections', `*${a}-${b}`, '--force-keyframes-at-cuts')
   }
-  args.push(assertUrl(req.url))
+  args.push(...splitArgs(s.extraArgs), assertUrl(req.url))
   return { args, needsConvert }
 }
 

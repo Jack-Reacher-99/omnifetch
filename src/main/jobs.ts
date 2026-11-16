@@ -27,7 +27,8 @@ const historyFile = () => join(app.getPath('userData'), 'history.json')
 export function loadHistory(): void {
   try {
     const saved: Job[] = JSON.parse(readFileSync(historyFile(), 'utf8'))
-    for (const job of saved) entries.push({ job, abort: new AbortController() })
+    // Requests are kept in memory only, so jobs from an earlier session cannot be retried.
+    for (const job of saved) entries.push({ job: { ...job, retryable: false }, abort: new AbortController() })
   } catch {
     /* no history yet */
   }
@@ -57,7 +58,7 @@ function broadcast(now = false): void {
 }
 
 export function addJob(
-  init: { kind: JobKind; title: string; subtitle?: string; thumbnail?: string },
+  init: { kind: JobKind; title: string; subtitle?: string; thumbnail?: string; retryable?: boolean },
   runner: Runner
 ): string {
   const job: Job = {

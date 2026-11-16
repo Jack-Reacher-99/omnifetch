@@ -20,6 +20,7 @@ const api: Api = {
     cancel: (id) => ipcRenderer.send('jobs:cancel', id),
     remove: (id) => ipcRenderer.send('jobs:remove', id),
     clearFinished: () => ipcRenderer.send('jobs:clear'),
+    retry: (id) => ipcRenderer.send('jobs:retry', id),
     onUpdate: (cb) => {
       const fn = (_e: unknown, jobs: Job[]) => cb(jobs)
       ipcRenderer.on('jobs:update', fn)
@@ -28,7 +29,7 @@ const api: Api = {
   },
   util: {
     pathForFile: (f) => webUtils.getPathForFile(f),
-    clipboard: async () => ipcRenderer.sendSync('clipboard:read'),
+    clipboard: () => inv('clipboard:read'),
     mediaUrl: (p) => 'omnimedia://local/' + encodeURIComponent(p),
     platform: process.platform,
     version: ipcRenderer.sendSync('app:version')

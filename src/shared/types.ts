@@ -17,8 +17,44 @@ export interface Job {
   /** Display names for outputs when they are not plain file paths (Android). */
   outputNames?: string[]
   error?: string
+  /** Whether the job can be queued again with jobs.retry. */
+  retryable?: boolean
   createdAt: number
   finishedAt?: number
+}
+
+/** Per-download choices. The last used set is remembered between sessions. */
+export interface DownloadOptions {
+  mode: 'video' | 'audio'
+  videoFormat: string
+  audioFormat: string
+  /** max height e.g. 1080; 0 = best */
+  quality: number
+  /** max frames per second; 0 = any */
+  fps: number
+  /** video codec: h264 plays everywhere (up to 1080p); auto takes the best picture whatever the codec */
+  vcodec: 'auto' | 'h264' | 'h265' | 'vp9' | 'av1'
+  /** audio bitrate kbps; 0 = best */
+  audioBitrate: number
+  subtitles: 'none' | 'embed' | 'file'
+  subtitleLangs: string
+  /** include auto-generated captions */
+  autoSubs: boolean
+  subFormat: 'srt' | 'vtt' | 'ass'
+  embedMetadata: boolean
+  embedThumbnail: boolean
+  saveThumbnail: boolean
+  embedChapters: boolean
+  splitChapters: boolean
+  saveDescription: boolean
+  sponsorBlock: 'off' | 'remove' | 'mark'
+  sponsorCategories: string[]
+  /** put playlist items in a folder named after the playlist */
+  playlistFolder: boolean
+  /** prefix playlist items with their position */
+  numbering: boolean
+  /** record live streams from their beginning */
+  liveFromStart: boolean
 }
 
 export interface Settings {
@@ -29,10 +65,27 @@ export interface Settings {
   rateLimit: string
   proxy: string
   cookiesFromBrowser: string
-  embedMetadata: boolean
-  embedThumbnail: boolean
-  sponsorBlock: boolean
+  cookiesFile: string
+  /** parallel connections per download (1-16) */
+  fragments: number
+  retries: number
+  forceIpv4: boolean
+  /** ASCII-only file names without spaces */
+  restrictFilenames: boolean
+  /** remember finished downloads and skip them next time */
+  skipDownloaded: boolean
+  /** extra yt-dlp arguments appended to every download */
+  extraArgs: string
+  /** keep yt-dlp current automatically */
+  autoUpdateEngine: boolean
+  /** when yt-dlp was last updated (ms since epoch) */
+  engineUpdatedAt: number
+  /** show a system notification when a job finishes */
+  notify: boolean
+  /** offer links found on the clipboard */
+  clipboardWatch: boolean
   libreOfficePath: string
+  downloadOptions: DownloadOptions
 }
 
 export interface EngineStatus {
@@ -63,26 +116,26 @@ export interface MediaInfo {
   hasVideo: boolean
   subtitles: string[]
   entries?: MediaEntry[]
+  /** entries are search results rather than a playlist */
+  search?: boolean
 }
 
-export interface DownloadRequest {
+export interface DownloadRequest extends Omit<DownloadOptions, 'videoFormat' | 'audioFormat'> {
   url: string
   title?: string
   thumbnail?: string
-  mode: 'video' | 'audio'
-  /** container / audio format, e.g. mp4, mkv, mp3 */
+  /** container / audio format for the chosen mode, e.g. mp4, mkv, mp3 */
   format: string
-  /** max height (video) e.g. 1080; 0 = best */
-  quality: number
-  /** audio bitrate kbps; 0 = best */
-  audioBitrate: number
-  subtitles: 'none' | 'embed' | 'file'
-  subtitleLangs: string
   /** optional section, seconds */
   start?: number
   end?: number
+  /** download every item of a playlist link in one job */
   playlist: boolean
   outputDir?: string
+  /** folder (inside the output folder) for items of one playlist */
+  subfolder?: string
+  /** 1-based position inside its playlist, used for numbering */
+  index?: number
 }
 
 export interface ProbeInfo {
@@ -170,6 +223,8 @@ export interface Api {
     cancel(id: string): void
     remove(id: string): void
     clearFinished(): void
+    /** Queue a failed or canceled download again. */
+    retry(id: string): void
     onUpdate(cb: (jobs: Job[]) => void): () => void
   }
   util: { pathForFile(f: File): string; clipboard(): Promise<string>; mediaUrl(p: string): string; platform: string; version: string }

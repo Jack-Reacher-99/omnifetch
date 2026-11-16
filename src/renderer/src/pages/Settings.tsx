@@ -1,15 +1,16 @@
 import { ReactNode, useState } from 'react'
-import { CheckCircle2, FolderOpen, Loader2, RefreshCw, XCircle } from 'lucide-react'
+import { CheckCircle2, FolderOpen, Loader2, RefreshCw, RotateCcw, XCircle } from 'lucide-react'
 import type { Settings as S } from '@shared/types'
+import { DEFAULT_OPTIONS } from '@shared/ytdlp'
 import { errText, isMobile, useStore } from '../store'
-import { Field, PageHeader, Segmented, Toggle } from '../components/ui'
+import { Field, PageHeader, Reveal, Segmented, Toggle } from '../components/ui'
 
-function Section(props: { title: string; children: ReactNode }) {
+function Section(props: { title: string; children: ReactNode; i: number }) {
   return (
-    <section className="card mb-4 p-5">
-      <h2 className="mb-4 font-semibold">{props.title}</h2>
+    <Reveal i={props.i} className="card mb-4 p-5">
+      <h2 className="mb-4 text-lg font-semibold">{props.title}</h2>
       <div className="flex flex-col gap-4">{props.children}</div>
-    </section>
+    </Reveal>
   )
 }
 
@@ -37,6 +38,7 @@ export default function Settings() {
     setUpdating(true)
     try {
       await window.api.engine.installYtdlp()
+      await saveSettings({ engineUpdatedAt: Date.now() })
       await refreshEngine()
       toast('Download engine is up to date', 'ok')
     } catch (e) {
@@ -48,9 +50,9 @@ export default function Settings() {
 
   return (
     <div>
-      <PageHeader title="Settings" subtitle={`OmniFetch ${window.api.util.version} — free and open source.`} />
+      <PageHeader title={<>Settings</>} subtitle={`OmniFetch ${window.api.util.version} — free and open source.`} />
 
-      <Section title="General">
+      <Section title="General" i={0}>
         <Field label="Save files to">
           <div className="flex gap-2">
             <input className="field" readOnly value={settings.outputDir} />
@@ -64,20 +66,33 @@ export default function Settings() {
         </Field>
         <div className="flex flex-wrap gap-x-8 gap-y-4">
           <Field label="Appearance">
-            <Segmented value={settings.theme} onChange={(theme) => set({ theme })} options={[{ value: 'dark', label: 'Dark' }, { value: 'light', label: 'Light' }, { value: 'system', label: 'System' }]} />
+            <Segmented<S['theme']> value={settings.theme} onChange={(theme) => set({ theme })} options={[{ value: 'dark', label: 'Dark' }, { value: 'light', label: 'Light' }, { value: 'system', label: 'System' }]} />
           </Field>
-          <Field label="Jobs running at once" className="w-44">
+          <Field label="Downloads at once" className="w-44">
             <select className="field" value={settings.concurrency} onChange={(e) => set({ concurrency: Number(e.target.value) })}>
               {(mobile ? [1, 2, 3, 4] : [1, 2, 3, 4, 5, 6, 8]).map((n) => <option key={n} value={n}>{n}</option>)}
             </select>
           </Field>
         </div>
+        {!mobile && (
+          <>
+            <Toggle checked={settings.notify} onChange={(v) => set({ notify: v })} label="Notify me when a download finishes" hint="Shown when OmniFetch is in the background" />
+            <Toggle checked={settings.clipboardWatch} onChange={(v) => set({ clipboardWatch: v })} label="Offer links I copy" hint="When you come back to OmniFetch with a link on the clipboard, it offers to add it" />
+          </>
+        )}
       </Section>
 
-      <Section title="Downloads">
+      <Section title="Download behaviour" i={1}>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <Field label="File name pattern" hint="yt-dlp template. %(title)s, %(uploader)s, %(id)s, %(upload_date)s…">
-            <input className="field" defaultValue={settings.filenameTemplate} onBlur={(e) => set({ filenameTemplate: e.target.value })} />
+          <Field label="Connections per download" hint="More connections are faster on sites that split videos into pieces.">
+            <select className="field" value={settings.fragments} onChange={(e) => set({ fragments: Number(e.target.value) })}>
+              {[1, 2, 4, 8, 16].map((n) => <option key={n} value={n}>{n}{n === 4 ? ' (recommended)' : ''}</option>)}
+            </select>
+          </Field>
+          <Field label="Retries on errors">
+            <select className="field" value={settings.retries} onChange={(e) => set({ retries: Number(e.target.value) })}>
+              {[0, 3, 10, 25, 50].map((n) => <option key={n} value={n}>{n}</option>)}
+            </select>
           </Field>
           <Field label="Speed limit" hint="For example 2M or 500K. Leave empty for no limit.">
             <input className="field" placeholder="No limit" defaultValue={settings.rateLimit} onBlur={(e) => set({ rateLimit: e.target.value })} />
@@ -85,19 +100,43 @@ export default function Settings() {
           <Field label="Proxy" hint="For example socks5://127.0.0.1:1080">
             <input className="field" placeholder="None" defaultValue={settings.proxy} onBlur={(e) => set({ proxy: e.target.value })} />
           </Field>
-          {!mobile && <Field label="Use my browser’s login" hint="Lets you download videos your own account can watch (private, members-only, age-restricted).">
-            <select className="field" value={settings.cookiesFromBrowser} onChange={(e) => set({ cookiesFromBrowser: e.target.value })}>
-              <option value="">Off</option>
-              {['chrome', 'firefox', 'edge', 'brave', 'opera', 'vivaldi', 'safari', 'chromium'].map((b) => <option key={b} value={b}>{b[0].toUpperCase() + b.slice(1)}</option>)}
-            </select>
-          </Field>}
+          <Field label="File name pattern" hint="yt-dlp template: %(title)s, %(uploader)s, %(id)s, %(upload_date)s…">
+            <input className="field" defaultValue={settings.filenameTemplate} onBlur={(e) => set({ filenameTemplate: e.target.value })} />
+          </Field>
+          <Field label="Extra yt-dlp options" hint="For advanced use. Added to every download, e.g. --geo-bypass-country US">
+            <input className="field font-mono text-xs" placeholder="None" spellCheck={false} defaultValue={settings.extraArgs} onBlur={(e) => set({ extraArgs: e.target.value })} />
+          </Field>
         </div>
-        <Toggle checked={settings.embedMetadata} onChange={(v) => set({ embedMetadata: v })} label="Add title, artist and date tags to files" />
-        <Toggle checked={settings.embedThumbnail} onChange={(v) => set({ embedThumbnail: v })} label="Embed the thumbnail as cover art" hint="Works with MP3, M4A, OPUS, FLAC, MP4 and MKV" />
-        <Toggle checked={settings.sponsorBlock} onChange={(v) => set({ sponsorBlock: v })} label="Cut sponsor segments out of YouTube videos" hint="Uses the community SponsorBlock database" />
+        <Toggle checked={settings.skipDownloaded} onChange={(v) => set({ skipDownloaded: v })} label="Skip files I already downloaded" hint="Handy for playlists and channels you download again later" />
+        <Toggle checked={settings.restrictFilenames} onChange={(v) => set({ restrictFilenames: v })} label="Simple file names" hint="Only plain letters and numbers, no spaces or symbols" />
+        <Toggle checked={settings.forceIpv4} onChange={(v) => set({ forceIpv4: v })} label="Use IPv4 only" hint="Try this if downloads fail to connect or are very slow" />
+        <button className="btn-ghost self-start" onClick={() => { set({ downloadOptions: DEFAULT_OPTIONS }); toast('Format and quality choices reset', 'ok') }}>
+          <RotateCcw className="h-4 w-4" /> Reset format and quality choices
+        </button>
       </Section>
 
-      <Section title="Engines">
+      {!mobile && (
+        <Section title="Private and members-only videos" i={2}>
+          <p className="-mt-2 text-xs text-mute">Lets OmniFetch download videos your own account is allowed to watch, by using the sign-in from your browser.</p>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <Field label="Use the sign-in from">
+              <select className="field" value={settings.cookiesFromBrowser} onChange={(e) => set({ cookiesFromBrowser: e.target.value })}>
+                <option value="">Off</option>
+                {['chrome', 'firefox', 'edge', 'brave', 'opera', 'vivaldi', 'safari', 'chromium'].map((b) => <option key={b} value={b}>{b[0].toUpperCase() + b.slice(1)}</option>)}
+              </select>
+            </Field>
+            <Field label="Or a cookies.txt file" hint="Takes priority over the browser when set.">
+              <div className="flex gap-2">
+                <input className="field" readOnly placeholder="None" value={settings.cookiesFile} />
+                <button className="btn-soft" onClick={async () => { const [f] = await window.api.dialog.pickFiles({ multiple: false }); if (f) set({ cookiesFile: f }) }}>Choose</button>
+                {settings.cookiesFile && <button className="btn-ghost" onClick={() => set({ cookiesFile: '' })}>Clear</button>}
+              </div>
+            </Field>
+          </div>
+        </Section>
+      )}
+
+      <Section title="Engines" i={3}>
         <Engine
           name="yt-dlp — download engine"
           detail={engine?.ytdlp ? `Version ${engine.ytdlp.version}` : null}
@@ -108,14 +147,16 @@ export default function Settings() {
             </button>
           }
         />
-        <p className="-mt-2 pl-8 text-xs text-mute">Sites change often. If downloads start failing, updating this engine usually fixes it.</p>
+        <Toggle checked={settings.autoUpdateEngine} onChange={(v) => set({ autoUpdateEngine: v })} label="Keep the download engine up to date automatically" hint="Sites change often; a current engine is what keeps downloads working" />
         {!mobile && <Engine name="FFmpeg — video & audio engine" detail={engine?.ffmpeg ? `Version ${engine.ffmpeg}` : null} missing="Not found" />}
-        {!mobile && <Engine
-          name="LibreOffice — extra document formats (optional)"
-          detail={engine?.libreoffice ?? null}
-          missing="Not installed. Needed only for DOC, ODT, RTF, EPUB, XLS, ODS and PowerPoint conversions."
-          action={!engine?.libreoffice ? <button className="btn-soft" onClick={() => window.api.shell.external('https://www.libreoffice.org/download/download-libreoffice/')}>Get it free</button> : undefined}
-        />}
+        {!mobile && (
+          <Engine
+            name="LibreOffice — extra document formats (optional)"
+            detail={engine?.libreoffice ?? null}
+            missing="Not installed. Needed only for DOC, ODT, RTF, EPUB, XLS, ODS and PowerPoint conversions."
+            action={!engine?.libreoffice ? <button className="btn-soft" onClick={() => window.api.shell.external('https://www.libreoffice.org/download/download-libreoffice/')}>Get it free</button> : undefined}
+          />
+        )}
         <button className="btn-ghost self-start" onClick={() => void refreshEngine()}><RefreshCw className="h-4 w-4" /> Check again</button>
       </Section>
 

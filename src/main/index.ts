@@ -6,7 +6,7 @@ import type { ConvertRequest, DownloadRequest, Settings, SplitRequest } from '@s
 import { categoryOf, extOf } from '@shared/formats'
 import { engineStatus, installYtdlp } from './binaries'
 import { startConvert, targetsFor } from './convert'
-import { getInfo, startDownload } from './downloader'
+import { getInfo, retryDownload, startDownload } from './downloader'
 import { addJob, cancelAll, cancelJob, clearFinished, listJobs, loadHistory, removeJob } from './jobs'
 import { probe, splitMedia } from './media'
 import { getSettings, setSettings } from './settings'
@@ -109,7 +109,7 @@ function registerIpc(): void {
     if (/^https:\/\//.test(url)) void shell.openExternal(url)
   })
   ipcMain.on('app:version', (e) => (e.returnValue = app.getVersion()))
-  ipcMain.on('clipboard:read', (e) => (e.returnValue = clipboard.readText()))
+  h('clipboard:read', () => clipboard.readText())
 
   h('engine:status', () => engineStatus())
   h('engine:installYtdlp', async () => {
@@ -130,6 +130,9 @@ function registerIpc(): void {
   ipcMain.on('jobs:cancel', (_e, id: string) => cancelJob(id))
   ipcMain.on('jobs:remove', (_e, id: string) => removeJob(id))
   ipcMain.on('jobs:clear', () => clearFinished())
+  ipcMain.on('jobs:retry', (_e, id: string) => {
+    if (retryDownload(id)) removeJob(id)
+  })
 }
 
 function splitLabel(req: SplitRequest): string {
