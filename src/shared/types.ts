@@ -19,6 +19,13 @@ export interface Job {
   error?: string
   /** Whether the job can be queued again with jobs.retry. */
   retryable?: boolean
+  /** The link a download came from. */
+  url?: string
+  /** A live stream being recorded: it can be stopped early and keep what was recorded. */
+  live?: boolean
+  /** Set once the user asked to stop and save. */
+  stopping?: boolean
+  startedAt?: number
   createdAt: number
   finishedAt?: number
 }
@@ -55,6 +62,8 @@ export interface DownloadOptions {
   numbering: boolean
   /** record live streams from their beginning */
   liveFromStart: boolean
+  /** keep waiting for scheduled streams to start */
+  waitForLive: boolean
 }
 
 export interface Settings {
@@ -89,6 +98,10 @@ export interface Settings {
   notify: boolean
   /** offer links found on the clipboard */
   clipboardWatch: boolean
+  /** the user confirmed they are 18+ and chose not to be asked again */
+  allowAdult: boolean
+  /** hosts the user signed in to that are not in the built-in list */
+  customSites: string[]
   libreOfficePath: string
   downloadOptions: DownloadOptions
 }
@@ -100,6 +113,8 @@ export interface EngineStatus {
   libreoffice: string | null
 }
 
+export type LiveState = 'live' | 'upcoming' | 'was_live' | 'post_live'
+
 export interface MediaEntry {
   id: string
   title: string
@@ -107,6 +122,9 @@ export interface MediaEntry {
   duration?: number
   thumbnail?: string
   uploader?: string
+  live?: LiveState
+  /** Minimum viewer age reported by the site, e.g. 18. */
+  ageLimit?: number
 }
 
 export interface MediaInfo {
@@ -123,6 +141,10 @@ export interface MediaInfo {
   entries?: MediaEntry[]
   /** entries are search results rather than a playlist */
   search?: boolean
+  live?: LiveState
+  /** when an upcoming stream is scheduled to start (ms since epoch) */
+  startsAt?: number
+  ageLimit?: number
 }
 
 export interface DownloadRequest extends Omit<DownloadOptions, 'videoFormat' | 'audioFormat'> {
@@ -141,6 +163,7 @@ export interface DownloadRequest extends Omit<DownloadOptions, 'videoFormat' | '
   subfolder?: string
   /** 1-based position inside its playlist, used for numbering */
   index?: number
+  live?: LiveState
 }
 
 export interface ProbeInfo {
@@ -212,6 +235,20 @@ export interface ConvertRequest {
   outputDir?: string
 }
 
+export interface AccountStatus {
+  /** a built-in site id, or the sign-in address of a custom site */
+  id: string
+  name: string
+  signedIn: boolean
+  custom?: boolean
+}
+
+export interface AccountsState {
+  sites: AccountStatus[]
+  /** a cookies.txt file has been imported */
+  imported: boolean
+}
+
 export interface Api {
   settings: { get(): Promise<Settings>; set(patch: Partial<Settings>): Promise<Settings> }
   dialog: {
@@ -230,7 +267,18 @@ export interface Api {
     clearFinished(): void
     /** Queue a failed or canceled download again. */
     retry(id: string): void
+    /** Stop a live recording and keep what was recorded. */
+    stop(id: string): void
     onUpdate(cb: (jobs: Job[]) => void): () => void
+  }
+  accounts: {
+    list(): Promise<AccountsState>
+    /** Open a sign-in window for a site id or a web address; resolves when it closes. */
+    signIn(id: string): Promise<AccountsState>
+    signOut(id: string): Promise<AccountsState>
+    /** Use the cookies in a Netscape cookies.txt file's text. */
+    importCookies(text: string): Promise<AccountsState>
+    clearImported(): Promise<AccountsState>
   }
   util: { pathForFile(f: File): string; clipboard(): Promise<string>; mediaUrl(p: string): string; platform: string; version: string }
 }

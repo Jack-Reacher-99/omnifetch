@@ -2,11 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import {
   AlertTriangle, ArrowDownToLine, ChevronDown, ClipboardPaste, Clock, FileText, FolderOpen, Link2, ListVideo, Loader2, Music,
-  RotateCw, Search, Sparkles, Trash2, User, Video, X, Zap
+  KeyRound, RotateCw, Search, Sparkles, Trash2, User, Video, X, Zap
 } from 'lucide-react'
-import type { DownloadOptions, DownloadRequest, MediaInfo } from '@shared/types'
+import type { DownloadOptions, DownloadRequest, LiveState, MediaInfo } from '@shared/types'
+import { signInHint, siteForUrl } from '@shared/accounts'
 import { AUDIO_BITRATES, DOWNLOAD_AUDIO_FORMATS, QUALITIES, VIDEO_FORMATS, fmtTime, parseTime } from '@shared/formats'
-import { NATIVE_AUDIO_FORMATS, NATIVE_VIDEO_FORMATS, SPONSOR_CATEGORIES, isUrl } from '@shared/ytdlp'
+import { NATIVE_AUDIO_FORMATS, NATIVE_VIDEO_FORMATS, SPONSOR_CATEGORIES, isUrl, liveLabel } from '@shared/ytdlp'
 import { errText, isMobile, useStore } from '../store'
 import { Accordion, EASE, Field, Pill, Reveal, Segmented } from '../components/ui'
 import { JobRow } from '../components/JobRow'
@@ -15,7 +16,7 @@ const VIDEO_DL = VIDEO_FORMATS.filter((f) => f !== 'gif')
 const SITES = ['YouTube', 'Facebook', 'Instagram', 'TikTok', 'X / Twitter', 'Vimeo', 'SoundCloud', 'Twitch', 'Reddit', 'Dailymotion', 'Pinterest', 'Bilibili', 'LinkedIn', 'Bandcamp', 'Rumble', 'Tumblr']
 const SHOW_STEP = 100
 
-interface Item { id: string; url: string; title: string; duration?: number; thumbnail?: string; uploader?: string }
+interface Item { id: string; url: string; title: string; duration?: number; thumbnail?: string; uploader?: string; live?: LiveState; ageLimit?: number }
 /** One thing the user added: a link, a playlist, or a search. */
 interface Source {
   key: string
@@ -45,11 +46,27 @@ function parseInput(text: string): string[] {
 
 function toItems(info: MediaInfo): Item[] {
   if (info.entries) return info.entries
-  return [{ id: '0', url: info.url, title: info.title, duration: info.duration, thumbnail: info.thumbnail, uploader: info.uploader }]
+  return [{ id: '0', url: info.url, title: info.title, duration: info.duration, thumbnail: info.thumbnail, uploader: info.uploader, live: info.live, ageLimit: info.ageLimit }]
+}
+
+/** Live and age badges for a list item. */
+function Badges({ item, startsAt }: { item: Item; startsAt?: number }) {
+  const live = liveLabel(item.live, startsAt)
+  return (
+    <>
+      {live && (
+        <span className={`chip !border-edge ${item.live === 'live' ? '!bg-bad !text-panel' : item.live === 'upcoming' ? '!bg-accent2 !text-black' : ''}`}>
+          {item.live === 'live' && <span className="led blink" style={{ background: 'rgb(var(--panel))', boxShadow: 'none' }} />}
+          {live}
+        </span>
+      )}
+      {(item.ageLimit ?? 0) >= 18 && <span className="chip !border-edge !bg-ink !text-bg">18+</span>}
+    </>
+  )
 }
 
 export default function Download() {
-  const { engine, jobs, settings, go, toast, refreshEngine, shared, clip, saveSettings } = useStore()
+  const { engine, jobs, settings, go, toast, refreshEngine, shared, clip, saveSettings, ask, signInFor } = useStore()
   const mobile = isMobile()
   const videoFormats = mobile ? NATIVE_VIDEO_FORMATS : VIDEO_DL
   const audioFormats = mobile ? NATIVE_AUDIO_FORMATS : DOWNLOAD_AUDIO_FORMATS
@@ -177,6 +194,8 @@ export default function Download() {
   const mode = audioOnly ? 'audio' : opts.mode
   const format = mode === 'video' ? opts.videoFormat : opts.audioFormat
   const hasPlaylist = sources.some((s) => s.info?.kind === 'playlist' && !s.info.search)
+  const hasLive = chosen.some(({ item }) => item.live === 'live' || item.live === 'upcoming')
+  const adult = chosen.filter(({ item }) => (item.ageLimit ?? 0) >= 18)
   const recent = jobs.filter((j) => j.kind === 'download').slice(-4).reverse()
   const q = filter.trim().toLowerCase()
 
@@ -192,6 +211,19 @@ export default function Download() {
     if ((s !== undefined && isNaN(s)) || (e !== undefined && isNaN(e))) return toast('Trim times must look like 1:30 or 0:01:30', 'bad')
     if (s !== undefined && e !== undefined && e <= s) return toast('Trim end must be after the start', 'bad')
     if (!chosen.length) return toast('Tick at least one item to download', 'bad')
+    // Age-restricted videos: the user confirms they are an adult, once or for good.
+    if (adult.length && !settings?.allowAdult) {
+      const choice = await ask({
+        title: 'Age-restricted content',
+        body: `${adult.length === 1 ? 'This video is' : `${adult.length} of these videos are`} marked 18+ by the site.\n\nOnly continue if you are 18 or older and it is legal to watch where you live.`,
+        actions: [
+          { id: 'always', label: 'I’m 18+, don’t ask again' },
+          { id: 'once', label: 'I’m 18 or older', primary: true }
+        ]
+      })
+      if (!choice) return
+      if (choice === 'always') await saveSettings({ allowAdult: true })
+    }
     const { videoFormat: _v, audioFormat: _a, ...rest } = opts
     try {
       for (const { s: src, item, i } of chosen) {
@@ -204,12 +236,13 @@ export default function Download() {
           url: item.url,
           title: item.title,
           thumbnail: item.thumbnail,
-          start: chosen.length === 1 ? s : undefined,
+          start: chosen.length === 1 && !item.live ? s : undefined,
           end: chosen.length === 1 ? e : undefined,
           playlist: false,
           outputDir: folder || undefined,
           subfolder: list && opts.playlistFolder ? src.info!.title : undefined,
-          index: list ? i + 1 : undefined
+          index: list ? i + 1 : undefined,
+          live: item.live
         }
         await window.api.dl.start(req)
       }
@@ -373,15 +406,31 @@ export default function Download() {
                       </div>
                     )}
                     {src.status === 'error' && (
-                      <div className="flex items-start gap-3 p-3">
+                      <div className="flex flex-wrap items-start gap-x-3 gap-y-2 p-3">
                         <AlertTriangle className="mt-1 h-5 w-5 shrink-0 text-bad" />
-                        <div className="min-w-0 flex-1">
+                        <div className="min-w-0 flex-1 basis-[calc(100%-2.5rem)] md:basis-0">
                           <p className="truncate text-sm font-medium">{src.input}</p>
                           <p className="mt-0.5 line-clamp-2 select-text text-xs text-bad">{src.error}</p>
+                          {signInHint(src.error) && isUrl(src.input) && (
+                            <p className="mt-1.5 text-xs text-mute">
+                              {signInHint(src.error) === 'age'
+                                ? 'This video is age-restricted. Sign in with an account that is 18 or older to download it.'
+                                : signInHint(src.error) === 'bot'
+                                  ? 'The site wants to be sure you are a person. Signing in usually fixes this.'
+                                  : 'This needs an account that can watch it. Sign in, and it will be tried again.'}
+                            </p>
+                          )}
                         </div>
+                        <div className="flex w-full flex-wrap items-center justify-end gap-2 md:w-auto">
+                        {signInHint(src.error) && isUrl(src.input) && (
+                          <button className="btn-primary !h-9 !px-3 text-xs" onClick={async () => { if (await signInFor(src.input)) void resolve(src) }}>
+                            <KeyRound className="h-3.5 w-3.5" /> Sign in{siteForUrl(src.input) ? ` to ${siteForUrl(src.input)!.name}` : ''}
+                          </button>
+                        )}
                         <button className="btn-ghost !h-9 !px-2.5" title="Try again" aria-label="Try again" onClick={() => void resolve(src)}><RotateCw className="h-4 w-4" /></button>
                         {isUrl(src.input) && <button className="btn-soft !h-9 !px-3 text-xs" onClick={() => forceAdd(src)}>Download anyway</button>}
                         <button className="btn-ghost !h-9 !px-2.5" aria-label="Remove" onClick={() => remove(src.key)}><X className="h-4 w-4" /></button>
+                        </div>
                       </div>
                     )}
                     {src.status === 'ready' && group && (
@@ -418,13 +467,16 @@ export default function Download() {
                                 <span className={`block select-text ${group ? 'truncate' : 'line-clamp-2 font-semibold'}`}>{item.title}</span>
                                 {!group && (
                                   <span className="mt-1 flex flex-wrap gap-1.5">
+                                    <Badges item={item} startsAt={src.info?.startsAt} />
                                     {src.info?.site && <span className="chip">{src.info.site}</span>}
                                     {item.uploader && <span className="chip"><User className="h-3 w-3" />{item.uploader}</span>}
                                     {src.info?.heights[0] ? <span className="chip">up to {src.info.heights[0]}p</span> : null}
                                     {src.info && !src.info.hasVideo && <span className="chip">Audio only</span>}
                                   </span>
                                 )}
-                                {group && item.uploader && <span className="block truncate text-xs text-mute">{item.uploader}</span>}
+                                {group && (item.uploader || item.live || item.ageLimit) && (
+                                  <span className="flex items-center gap-1.5 truncate text-xs text-mute"><Badges item={item} />{item.uploader}</span>
+                                )}
                               </span>
                               {item.duration ? <span className="shrink-0 text-xs tabular-nums text-mute">{fmtTime(Math.round(item.duration))}</span> : null}
                               {!group && <button className="btn-ghost !h-9 !px-2.5" aria-label="Remove" onClick={(e) => { e.preventDefault(); remove(src.key) }}><X className="h-4 w-4" /></button>}
@@ -465,6 +517,24 @@ export default function Download() {
               </button>
             )}
           </div>
+
+          {hasLive && (
+            <div className="mb-4 rounded-xl border-2 border-edge bg-raised p-3">
+              <p className="label flex items-center gap-2"><span className="led bad blink" /> Live stream</p>
+              <div className="flex flex-wrap items-center gap-2">
+                <Segmented<'now' | 'start'>
+                  value={opts.liveFromStart ? 'start' : 'now'}
+                  onChange={(v) => set({ liveFromStart: v === 'start' })}
+                  options={[{ value: 'now', label: 'Record from now' }, { value: 'start', label: 'From the beginning' }]}
+                />
+                <Pill checked={opts.waitForLive} onChange={(v) => set({ waitForLive: v })} title="For scheduled streams that have not started">Wait for it to start</Pill>
+              </div>
+              <p className="mt-2 text-xs text-mute">
+                Recording carries on until the stream ends and is then saved on its own. To finish early, press <b>Stop &amp; save</b> on the recording — everything recorded so far is kept.
+                {opts.liveFromStart && ' Starting from the beginning only works on sites that keep the whole stream, such as YouTube.'}
+              </p>
+            </div>
+          )}
 
           <div className="mb-4 flex flex-wrap gap-2">
             {PRESETS.filter((p) => !audioOnly || p.set.mode === 'audio').map((p) => {
@@ -559,7 +629,7 @@ export default function Download() {
                       </Field>
                     </>
                   )}
-                  {chosen.length === 1 && (
+                  {chosen.length === 1 && !chosen[0].item.live && (
                     <>
                       <Field label="Trim start">
                         <input className="field" value={start} onChange={(e) => setStart(e.target.value)} placeholder="0:00" />
@@ -581,7 +651,7 @@ export default function Download() {
                     <Pill checked={opts.saveThumbnail} onChange={(v) => set({ saveThumbnail: v })}>Thumbnail as image</Pill>
                     <Pill checked={opts.saveDescription} onChange={(v) => set({ saveDescription: v })}>Description as text</Pill>
                     <Pill checked={opts.splitChapters} onChange={(v) => set({ splitChapters: v })} title="Also saves each chapter as its own file">One file per chapter</Pill>
-                    <Pill checked={opts.liveFromStart} onChange={(v) => set({ liveFromStart: v })} title="For live streams that are still running">Live from the start</Pill>
+                    {!hasLive && <Pill checked={opts.liveFromStart} onChange={(v) => set({ liveFromStart: v })} title="For live streams that are still running">Live streams from the start</Pill>}
                   </div>
                 </div>
 

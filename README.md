@@ -15,6 +15,8 @@ The interface is styled as a tape deck: keys that press down, an LCD status disp
 - "Plays everywhere" mode (H.264 + AAC) is the default, so files open in ordinary players; switch to "Best picture" for 4K/8K.
 - One-tap presets, frame-rate cap, codec choice, subtitles (embedded or separate, with auto captions), trimming, cover art, tags, chapter markers, one file per chapter, thumbnail and description files, SponsorBlock (cut or mark), live streams from the start.
 - Settings for speed limit, parallel connections, retries, proxy, browser sign-in or cookies file, file name pattern, skipping files you already have, and extra yt-dlp options.
+- Live streams: record from now or from the beginning, wait for scheduled streams to start, and Stop & save at any time (what was recorded is kept). Replays of finished streams download like any video.
+- Sign in to YouTube, Instagram, Facebook, TikTok, X, Reddit, Twitch, Vimeo, Patreon, Bilibili or any other site from inside the app, to download what your account can watch: age-restricted (18+), private or members-only videos. Or use your browser's sign-in (desktop) or import a cookies.txt file. Videos marked 18+ ask you to confirm your age first (can be turned off in Settings).
 - Built-in player for finished files, retry for failed downloads, completion notifications, clipboard link detection, and automatic engine updates.
 
 **Trim & Split**
@@ -37,6 +39,9 @@ The interface is styled as a tape deck: keys that press down, an LCD status disp
 - Trim & Split and Convert are desktop-only for now. Keep the app open while a download is running.
 
 ### Good to know
+
+- Google sometimes refuses sign-in from inside apps ("This browser or app may not be secure"). If that happens, use your browser's sign-in on desktop, or import a cookies.txt file.
+- On Linux, OmniFetch uses an installed FFmpeg when there is one (the `.deb` recommends it), because the bundled Linux build cannot read live streams on some machines.
 
 - PDF → Word extracts the text, headings and page breaks. Complex layouts, tables and images are not reproduced, and scanned PDFs have no text to extract (convert those to images instead).
 - Sites change frequently. If downloads stop working, use **Settings → Engines → Update** to get the newest yt-dlp.
@@ -123,7 +128,7 @@ scripts         Collects the bundled command-line engines
 ## Roadmap
 
 - Trim, split and convert on Android
-- Background downloads on Android
+- Background downloads and recordings on Android
 - Signed Android releases (the APK is currently debug-signed, so updating means reinstalling)
 - Automatic app updates
 - Intel Mac build

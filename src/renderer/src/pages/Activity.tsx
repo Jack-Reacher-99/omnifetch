@@ -16,7 +16,8 @@ export default function Activity() {
   const list = jobs.filter((j) => (filter === 'all' || j.kind === filter) && (!q || j.title.toLowerCase().includes(q)))
   const active = list.filter((j) => j.status === 'running' || j.status === 'queued')
   const finished = list.filter((j) => j.status !== 'running' && j.status !== 'queued').reverse()
-  const overall = active.length ? active.reduce((n, j) => n + (j.status === 'running' ? Math.max(0, j.progress) : 0), 0) / active.length : 0
+  const timed = active.filter((j) => !j.live)
+  const overall = timed.length ? timed.reduce((n, j) => n + (j.status === 'running' ? Math.max(0, j.progress) : 0), 0) / timed.length : 0
 
   return (
     <div>
@@ -65,7 +66,7 @@ export default function Activity() {
         <section className="mt-6">
           <div className="mb-2 flex items-center justify-between">
             <h2 className="text-xs font-semibold uppercase tracking-wider text-mute">In progress · {active.length}</h2>
-            <span className="lcd px-2 py-0.5 text-[11px] uppercase tracking-wider">{overall.toFixed(0).padStart(2, "0")}% overall</span>
+            {timed.length > 0 && <span className="lcd px-2 py-0.5 text-[11px] uppercase tracking-wider">{overall.toFixed(0).padStart(2, "0")}% overall</span>}
           </div>
           <div className="flex flex-col gap-2"><AnimatePresence initial={false}>{active.map((j) => <JobRow key={j.id} job={j} />)}</AnimatePresence></div>
         </section>

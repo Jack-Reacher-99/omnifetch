@@ -1,5 +1,5 @@
 // yt-dlp command building and output parsing shared by the desktop and Android apps.
-import type { DownloadOptions, DownloadRequest, MediaEntry, MediaInfo, Settings } from './types'
+import type { DownloadOptions, DownloadRequest, LiveState, MediaEntry, MediaInfo, Settings } from './types'
 
 export function assertUrl(url: string): string {
   const u = url.trim()
@@ -16,6 +16,24 @@ export function infoArgs(input: string): string[] {
   return ['-J', '--flat-playlist', '--no-playlist', '--no-warnings', isUrl(t) ? t : `ytsearch15:${t.replace(/^[-:]+/, '')}`]
 }
 
+const LIVE: Record<string, LiveState> = { is_live: 'live', is_upcoming: 'upcoming', was_live: 'was_live', post_live: 'post_live' }
+const liveOf = (j: Record<string, any>): LiveState | undefined => LIVE[j.live_status] ?? (j.is_live ? 'live' : j.was_live ? 'was_live' : undefined)
+const ageOf = (j: Record<string, any>): number | undefined => (typeof j.age_limit === 'number' && j.age_limit > 0 ? j.age_limit : undefined)
+
+/** Short description of a stream's live state, for badges. */
+export function liveLabel(live: LiveState | undefined, startsAt?: number): string | null {
+  if (live === 'live') return 'Live now'
+  if (live === 'upcoming') {
+    if (!startsAt) return 'Upcoming'
+    const min = Math.round((startsAt - Date.now()) / 60000)
+    if (min <= 0) return 'Starting soon'
+    return min < 60 ? `Starts in ${min} min` : min < 2880 ? `Starts in ${Math.round(min / 60)} h` : `Starts in ${Math.round(min / 1440)} days`
+  }
+  if (live === 'post_live') return 'Just ended · replay'
+  if (live === 'was_live') return 'Replay'
+  return null
+}
+
 const thumbOf = (j: Record<string, any>): string | undefined =>
   j.thumbnail ?? (Array.isArray(j.thumbnails) && j.thumbnails.length ? j.thumbnails[j.thumbnails.length - 1].url : undefined)
 
@@ -30,7 +48,9 @@ export function parseInfo(j: Record<string, any>, url: string): MediaInfo {
         url: e.webpage_url ?? e.url,
         duration: e.duration ?? undefined,
         thumbnail: thumbOf(e),
-        uploader: e.uploader ?? e.channel ?? undefined
+        uploader: e.uploader ?? e.channel ?? undefined,
+        live: liveOf(e),
+        ageLimit: ageOf(e)
       }))
     return {
       url,
@@ -62,7 +82,10 @@ export function parseInfo(j: Record<string, any>, url: string): MediaInfo {
     site: j.extractor_key ?? j.extractor,
     heights,
     hasVideo: heights.length > 0 || !audioOnly,
-    subtitles: [...new Set([...Object.keys(j.subtitles ?? {}), ...Object.keys(j.automatic_captions ?? {})])].slice(0, 200)
+    subtitles: [...new Set([...Object.keys(j.subtitles ?? {}), ...Object.keys(j.automatic_captions ?? {})])].slice(0, 200),
+    live: liveOf(j),
+    startsAt: typeof j.release_timestamp === 'number' ? j.release_timestamp * 1000 : undefined,
+    ageLimit: ageOf(j)
   }
 }
 
@@ -110,7 +133,8 @@ export const DEFAULT_OPTIONS: DownloadOptions = {
   sponsorCategories: ['sponsor'],
   playlistFolder: true,
   numbering: true,
-  liveFromStart: false
+  liveFromStart: false,
+  waitForLive: true
 }
 
 /** Split a command-line style string into arguments, honouring quotes. */
@@ -150,7 +174,9 @@ export function buildDownloadArgs(
   s: Pick<Settings, 'filenameTemplate' | 'extraArgs' | 'skipDownloaded'> & NetSettings,
   env: BuildEnv
 ): { args: string[]; needsConvert: boolean } {
-  const tpl = (s.filenameTemplate.trim() || '%(title).150B [%(id)s]') + '.%(ext)s'
+  const isLive = req.live === 'live' || req.live === 'upcoming'
+  // Each recording of a live stream gets its own file, stamped with when it started.
+  const tpl = (s.filenameTemplate.trim() || '%(title).150B [%(id)s]') + (isLive ? ' (rec %(epoch>%Y-%m-%d %H-%M-%S)s)' : '') + '.%(ext)s'
   let out = tpl
   if (req.playlist) out = `%(playlist_title,title).100B/${req.numbering ? '%(playlist_index|0)02d - ' : ''}${tpl}`
   else {
@@ -186,7 +212,12 @@ export function buildDownloadArgs(
   if (req.splitChapters) args.push('--split-chapters')
   if (req.saveThumbnail) args.push('--write-thumbnail', '--convert-thumbnails', 'jpg')
   if (req.saveDescription) args.push('--write-description')
-  if (req.liveFromStart) args.push('--live-from-start')
+  const live = req.live === 'live' || req.live === 'upcoming'
+  // A stream that has only just ended is still served as live fragments.
+  if (req.liveFromStart || req.live === 'post_live') args.push('--live-from-start')
+  if (req.waitForLive) args.push('--wait-for-video', '15-120')
+  // Live recordings are written as MPEG-TS, which stays playable if the recording is stopped early.
+  if (live) args.push('--hls-use-mpegts')
   if (req.sponsorBlock !== 'off' && req.sponsorCategories.length) {
     args.push(req.sponsorBlock === 'remove' ? '--sponsorblock-remove' : '--sponsorblock-mark', req.sponsorCategories.join(','))
   }
@@ -211,7 +242,9 @@ export function buildDownloadArgs(
     if (codec === 'h264' || codec === 'h265') sort.push('acodec:aac')
     if (['mp4', 'mov', 'm4v'].includes(req.format)) sort.push('ext:mp4:m4a')
     if (req.format === 'webm') sort.push('ext:webm:webm')
-    args.push('-f', 'bv*+ba/b')
+    // While recording live, prefer one stream that already carries sound and picture: it is a
+    // single file however the recording ends. From the start, sites only offer separate streams.
+    args.push('-f', live && !req.liveFromStart ? 'b/bv*+ba' : 'bv*+ba/b')
     if (sort.length) args.push('-S', sort.join(','))
     args.push('--merge-output-format', merge ?? 'mkv')
     needsConvert = !merge
@@ -226,7 +259,7 @@ export function buildDownloadArgs(
   }
   if (req.embedThumbnail && THUMB_OK.includes(req.format) && !needsConvert) args.push('--embed-thumbnail')
 
-  if (req.start !== undefined || req.end !== undefined) {
+  if (!live && (req.start !== undefined || req.end !== undefined)) {
     const a = Math.max(0, req.start ?? 0)
     const b = req.end !== undefined && req.end > a ? String(req.end) : 'inf'
     args.push('--download-sections', `*${a}-${b}`, '--force-keyframes-at-cuts')
@@ -249,7 +282,8 @@ function fmtEta(sec: number): string | undefined {
 }
 
 export type YtLine =
-  | { type: 'progress'; fraction: number; speed?: string; eta?: string }
+  | { type: 'progress'; fraction: number; bytes: number; speed?: string; eta?: string; time?: string }
+  | { type: 'wait'; text: string }
   | { type: 'processing' }
   | { type: 'file'; path: string }
 
@@ -258,9 +292,20 @@ export function parseLine(line: string): YtLine | null {
   if (line.startsWith('OFP|')) {
     const [, done, total, est, speed, eta] = line.split('|')
     const t = num(total) || num(est)
-    return { type: 'progress', fraction: t > 0 ? Math.min(1, num(done) / t) : -1, speed: fmtSpeed(num(speed)), eta: fmtEta(num(eta)) }
+    return { type: 'progress', fraction: t > 0 ? Math.min(1, num(done) / t) : -1, bytes: num(done) || 0, speed: fmtSpeed(num(speed)), eta: fmtEta(num(eta)) }
+  }
+  // Live streams are recorded by ffmpeg, which reports its own progress lines.
+  const ff = /size=\s*(\d+)\s*(k|K|M)i?B.*?time=\s*(\d+:\d\d:\d\d)/.exec(line)
+  if (ff) {
+    const bytes = Number(ff[1]) * (ff[2] === 'M' ? 1048576 : 1024)
+    const sp = /bitrate=\s*([\d.]+)kbits\/s/.exec(line)
+    return { type: 'progress', fraction: -1, bytes, time: ff[3], speed: sp ? fmtSpeed((Number(sp[1]) * 1000) / 8) : undefined }
   }
   if (line.startsWith('OFS|')) return { type: 'processing' }
+  if (line.startsWith('[wait]')) {
+    const t = /(\d+:\d\d:\d\d)/.exec(line)
+    return { type: 'wait', text: t ? `Waiting for the stream · ${t[1]}` : 'Waiting for the stream to start' }
+  }
   if (line.startsWith('OFF|')) return { type: 'file', path: line.slice(4).trim() }
   return null
 }

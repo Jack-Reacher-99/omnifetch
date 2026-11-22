@@ -8,7 +8,8 @@ import { resolveTheme } from '@shared/themes'
 import { engineStatus, installYtdlp } from './binaries'
 import { startConvert, targetsFor } from './convert'
 import { getInfo, retryDownload, startDownload } from './downloader'
-import { addJob, cancelAll, cancelJob, clearFinished, listJobs, loadHistory, removeJob } from './jobs'
+import { accountsState, clearImported, importCookies, signIn, signOut } from './accounts'
+import { addJob, cancelAll, cancelJob, clearFinished, listJobs, loadHistory, removeJob, stopJob } from './jobs'
 import { probe, splitMedia } from './media'
 import { getSettings, setSettings } from './settings'
 
@@ -131,6 +132,12 @@ function registerIpc(): void {
   ipcMain.on('jobs:cancel', (_e, id: string) => cancelJob(id))
   ipcMain.on('jobs:remove', (_e, id: string) => removeJob(id))
   ipcMain.on('jobs:clear', () => clearFinished())
+  ipcMain.on('jobs:stop', (_e, id: string) => stopJob(id))
+  h('accounts:list', () => accountsState())
+  h('accounts:signIn', (_e, id: string) => signIn(id, win))
+  h('accounts:signOut', (_e, id: string) => signOut(id))
+  h('accounts:import', (_e, text: string) => importCookies(text))
+  h('accounts:clearImported', () => clearImported())
   ipcMain.on('jobs:retry', (_e, id: string) => {
     if (retryDownload(id)) removeJob(id)
   })

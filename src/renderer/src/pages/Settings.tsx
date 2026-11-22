@@ -6,6 +6,7 @@ import { DEFAULT_OPTIONS } from '@shared/ytdlp'
 import { THEMES } from '@shared/themes'
 import { errText, isMobile, useStore } from '../store'
 import { Field, PageHeader, Reveal, Toggle } from '../components/ui'
+import Accounts from '../components/Accounts'
 
 function Section(props: { title: string; children: ReactNode; i: number }) {
   return (
@@ -144,26 +145,9 @@ export default function Settings() {
         <Toggle checked={settings.forceIpv4} onChange={(v) => set({ forceIpv4: v })} label="Use IPv4 only" hint="Try this if downloads fail to connect or are very slow" />
       </Section>
 
-      {!mobile && (
-        <Section title="Private and members-only videos" i={2}>
-          <p className="-mt-2 text-xs text-mute">Lets OmniFetch download videos your own account is allowed to watch, by using the sign-in from your browser.</p>
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <Field label="Use the sign-in from">
-              <select className="field" value={settings.cookiesFromBrowser} onChange={(e) => set({ cookiesFromBrowser: e.target.value })}>
-                <option value="">Off</option>
-                {['chrome', 'firefox', 'edge', 'brave', 'opera', 'vivaldi', 'safari', 'chromium'].map((b) => <option key={b} value={b}>{b[0].toUpperCase() + b.slice(1)}</option>)}
-              </select>
-            </Field>
-            <Field label="Or a cookies.txt file" hint="Takes priority over the browser when set.">
-              <div className="flex gap-2">
-                <input className="field" readOnly placeholder="None" value={settings.cookiesFile} />
-                <button className="btn-soft" onClick={async () => { const [f] = await window.api.dialog.pickFiles({ multiple: false }); if (f) set({ cookiesFile: f }) }}>Choose</button>
-                {settings.cookiesFile && <button className="btn-ghost" onClick={() => set({ cookiesFile: '' })}>Clear</button>}
-              </div>
-            </Field>
-          </div>
-        </Section>
-      )}
+      <Section title="Accounts & sign-in" i={2}>
+        <Accounts />
+      </Section>
 
       <Section title="Engines" i={3}>
         <Engine

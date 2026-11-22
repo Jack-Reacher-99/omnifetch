@@ -5,6 +5,8 @@ export interface RunOptions {
   onLine?: (line: string, stream: 'out' | 'err') => void
   env?: NodeJS.ProcessEnv
   cwd?: string
+  /** Called with the child process once it has started. */
+  onSpawn?: (child: ChildProcess) => void
 }
 
 export interface RunResult {
@@ -58,6 +60,7 @@ export function run(cmd: string, args: string[], opts: RunOptions = {}): Promise
         for (const l of lines) if (l.trim()) opts.onLine(l, stream)
       }
     }
+    opts.onSpawn?.(child)
     child.stdout?.on('data', feed('out'))
     child.stderr?.on('data', feed('err'))
     const onAbort = () => stopChild(child)
@@ -72,6 +75,35 @@ export function run(cmd: string, args: string[], opts: RunOptions = {}): Promise
       resolve({ code: code ?? -1, stdout, stderr })
     })
   })
+}
+
+/**
+ * Ask a process (and anything it started) to finish up, the way Ctrl+C would.
+ * Programs that are recording close their files properly on this signal.
+ * Windows has no such signal for background processes, so there it is ended
+ * at once and `true` is returned to say the caller must tidy up what is left.
+ */
+export function interrupt(child: ChildProcess, graceMs = 15000): boolean {
+  if (!child.pid || child.exitCode !== null) return false
+  // OMNIFETCH_HARD_STOP lets tests exercise the Windows path on other systems.
+  if (process.platform === 'win32' || process.env['OMNIFETCH_HARD_STOP']) {
+    stopChild(child)
+    return true
+  }
+  try {
+    process.kill(-child.pid, 'SIGINT')
+  } catch {
+    child.kill('SIGINT')
+  }
+  const timer = setTimeout(() => {
+    try {
+      process.kill(-child.pid!, 'SIGKILL')
+    } catch {
+      /* already gone */
+    }
+  }, graceMs)
+  child.once('close', () => clearTimeout(timer))
+  return false
 }
 
 export class CanceledError extends Error {

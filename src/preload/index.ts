@@ -21,11 +21,19 @@ const api: Api = {
     remove: (id) => ipcRenderer.send('jobs:remove', id),
     clearFinished: () => ipcRenderer.send('jobs:clear'),
     retry: (id) => ipcRenderer.send('jobs:retry', id),
+    stop: (id) => ipcRenderer.send('jobs:stop', id),
     onUpdate: (cb) => {
       const fn = (_e: unknown, jobs: Job[]) => cb(jobs)
       ipcRenderer.on('jobs:update', fn)
       return () => ipcRenderer.removeListener('jobs:update', fn)
     }
+  },
+  accounts: {
+    list: () => inv('accounts:list'),
+    signIn: (id) => inv('accounts:signIn', id),
+    signOut: (id) => inv('accounts:signOut', id),
+    importCookies: (text) => inv('accounts:import', text),
+    clearImported: () => inv('accounts:clearImported')
   },
   util: {
     pathForFile: (f) => webUtils.getPathForFile(f),

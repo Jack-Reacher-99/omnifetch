@@ -1,7 +1,9 @@
 // The Android implementation of window.api. The desktop app gets the same interface
 // from Electron's preload script; here it is backed by the native OmniFetch plugin.
 import { Capacitor, registerPlugin, PluginListenerHandle } from '@capacitor/core'
-import type { Api, DownloadRequest, EngineStatus, Job, Settings } from '@shared/types'
+import type { AccountsState, Api, DownloadRequest, EngineStatus, Job, Settings } from '@shared/types'
+import { SITES, cookieDomains, hostOf, siteById } from '@shared/accounts'
+import { fmtBytes } from '@shared/formats'
 import { DEFAULT_OPTIONS, baseArgs, buildDownloadArgs, downloadLabel, infoArgs, lastError, parseInfo, parseLine } from '@shared/ytdlp'
 
 interface Output { name: string; uri: string; mime: string }
@@ -9,14 +11,22 @@ interface Output { name: string; uri: string; mime: string }
 interface Native {
   status(): Promise<{ version: string }>
   update(): Promise<{ version: string }>
-  run(o: { args: string[] }): Promise<{ out: string }>
-  download(o: { id: string; args: string[] }): Promise<{ outputs: Output[] }>
+  run(o: { args: string[]; cookieDomains: string[] }): Promise<{ out: string }>
+  download(o: { id: string; args: string[]; cookieDomains: string[]; live: boolean }): Promise<{ outputs: Output[] }>
   cancel(o: { id: string }): Promise<void>
+  /** Stop a live recording and keep what was recorded. */
+  stop(o: { id: string }): Promise<void>
+  accounts(o: { sites: { id: string; domains: string[]; cookies: string[] }[] }): Promise<{ signedIn: Record<string, boolean>; imported: boolean }>
+  signIn(o: { url: string; title: string }): Promise<void>
+  signOut(o: { domains: string[] }): Promise<void>
+  importCookies(o: { text: string }): Promise<void>
+  clearImportedCookies(): Promise<void>
   open(o: { uri: string }): Promise<void>
   openDownloads(): Promise<void>
   clipboard(): Promise<{ text: string }>
   addListener(event: 'line', cb: (e: { id: string; line: string }) => void): Promise<PluginListenerHandle>
   addListener(event: 'sharedText', cb: (e: { text: string }) => void): Promise<PluginListenerHandle>
+  addListener(event: 'size', cb: (e: { id: string; bytes: number }) => void): Promise<PluginListenerHandle>
 }
 
 // Tests can supply a stand-in for the native side before the app starts.
@@ -60,6 +70,8 @@ const defaults: Settings = {
   skipDownloaded: false,
   extraArgs: '',
   autoUpdateEngine: true,
+  allowAdult: false,
+  customSites: [],
   engineUpdatedAt: 0,
   notify: false,
   clipboardWatch: false,
@@ -90,7 +102,12 @@ export function createMobileApi(): Api {
     const job = jobs.find((j) => j.id === id)
     if (!job || job.status !== 'running') return
     const ev = parseLine(line)
-    if (ev?.type === 'progress') {
+    if (job.stopping) return
+    if (ev?.type === 'wait') {
+      job.stage = ev.text
+      job.progress = -1
+    } else if (ev?.type === 'progress') {
+      if (job.live) return
       job.stage = 'Downloading'
       job.progress = ev.fraction >= 0 ? Math.round(ev.fraction * 1000) / 10 : -1
       job.speed = ev.speed
@@ -101,6 +118,32 @@ export function createMobileApi(): Api {
     } else return
     emit()
   })
+
+  // Live recordings report their size from the native side while they grow.
+  const lastSize: Record<string, number> = {}
+  void native.addListener('size', ({ id, bytes }) => {
+    const job = jobs.find((j) => j.id === id)
+    if (!job || job.status !== 'running' || job.stopping || bytes <= 0) return
+    const prev = lastSize[id] ?? 0
+    job.stage = `Recording · ${fmtBytes(bytes)}`
+    job.progress = -1
+    job.speed = prev ? `${fmtBytes((bytes - prev) / 2)}/s` : undefined
+    lastSize[id] = bytes
+    emit()
+  })
+  const domains = () => cookieDomains(settings.customSites)
+
+  async function accountsState(): Promise<AccountsState> {
+    const custom = settings.customSites.map((h) => ({ id: `https://${h}/`, domains: [h], cookies: [] as string[] }))
+    const r = await native.accounts({ sites: [...SITES.map((s) => ({ id: s.id, domains: s.domains, cookies: s.cookies })), ...custom] })
+    return {
+      sites: [
+        ...SITES.map((s) => ({ id: s.id, name: s.name, signedIn: !!r.signedIn[s.id] })),
+        ...settings.customSites.map((h) => ({ id: `https://${h}/`, name: h, custom: true, signedIn: !!r.signedIn[`https://${h}/`] }))
+      ],
+      imported: r.imported
+    }
+  }
 
   function pump() {
     while (running < settings.concurrency) {
@@ -115,11 +158,12 @@ export function createMobileApi(): Api {
     pending.delete(job.id)
     job.status = 'running'
     job.progress = -1
-    job.stage = 'Starting'
+    job.startedAt = Date.now()
+    job.stage = job.live ? 'Connecting to the stream' : 'Starting'
     emit()
     try {
       const { args } = buildDownloadArgs(req, settings, { common: common(), dir: '__DIR__', canConvert: false, archive: '__DATA__/downloaded.txt' })
-      const { outputs } = await native.download({ id: job.id, args })
+      const { outputs } = await native.download({ id: job.id, args, cookieDomains: domains(), live: !!job.live })
       job.outputs = outputs.map((o) => o.uri)
       job.outputNames = outputs.map((o) => o.name)
       job.status = 'done'
@@ -135,6 +179,8 @@ export function createMobileApi(): Api {
       running--
       job.finishedAt = Date.now()
       job.speed = job.eta = job.stage = undefined
+      job.stopping = undefined
+      delete lastSize[job.id]
       persist()
       emit()
       pump()
@@ -178,7 +224,7 @@ export function createMobileApi(): Api {
     dl: {
       info: async (url) => {
         try {
-          const { out } = await native.run({ args: [...common(), ...infoArgs(url)] })
+          const { out } = await native.run({ args: [...common(), ...infoArgs(url)], cookieDomains: domains() })
           return parseInfo(JSON.parse(out), url.trim())
         } catch (e) {
           throw new Error(lastError(String((e as Error).message ?? e), 'Could not read this link'))
@@ -192,7 +238,9 @@ export function createMobileApi(): Api {
           id,
           kind: 'download',
           title: req.title || req.url,
-          subtitle: downloadLabel(req),
+          subtitle: (req.live === 'live' || req.live === 'upcoming' ? 'Live · ' : '') + downloadLabel(req),
+          url: req.url,
+          live: req.live === 'live' || req.live === 'upcoming',
           thumbnail: req.thumbnail,
           status: 'queued',
           progress: 0,
@@ -237,6 +285,14 @@ export function createMobileApi(): Api {
         persist()
         emit()
       },
+      stop: (id) => {
+        const job = jobs.find((j) => j.id === id)
+        if (!job || job.status !== 'running' || !job.live || job.stopping) return
+        job.stopping = true
+        job.stage = 'Stopping and saving'
+        emit()
+        void native.stop({ id })
+      },
       retry: (id) => {
         const req = requests.get(id)
         const i = jobs.findIndex((j) => j.id === id && (j.status === 'error' || j.status === 'canceled'))
@@ -248,6 +304,37 @@ export function createMobileApi(): Api {
       onUpdate: (cb) => {
         listeners.add(cb)
         return () => listeners.delete(cb)
+      }
+    },
+    accounts: {
+      list: accountsState,
+      signIn: async (id) => {
+        const site = siteById(id)
+        let url = site?.login ?? id.trim()
+        if (!site) {
+          if (!/^https?:\/\//i.test(url)) url = `https://${url}`
+          const host = hostOf(url)
+          if (!host) throw new Error('Enter a web address such as example.com')
+          if (!settings.customSites.includes(host)) await api.settings.set({ customSites: [...settings.customSites, host] })
+        }
+        await native.signIn({ url, title: `Sign in to ${site?.name ?? hostOf(url)}` })
+        return accountsState()
+      },
+      signOut: async (id) => {
+        const site = siteById(id)
+        const host = site ? null : hostOf(id)
+        await native.signOut({ domains: site?.domains ?? (host ? [host] : []) })
+        if (host) await api.settings.set({ customSites: settings.customSites.filter((h) => h !== host) })
+        return accountsState()
+      },
+      importCookies: async (text) => {
+        if (!text.split(/\r?\n/).some((l) => l.split('\t').length >= 7)) throw new Error('That file has no cookies in it. Export cookies.txt in "Netscape" format.')
+        await native.importCookies({ text })
+        return accountsState()
+      },
+      clearImported: async () => {
+        await native.clearImportedCookies()
+        return accountsState()
       }
     },
     util: {

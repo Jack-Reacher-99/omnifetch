@@ -1,5 +1,6 @@
 import { create } from 'zustand'
-import type { Api, EngineStatus, Job, Settings } from '@shared/types'
+import type { AccountsState, Api, EngineStatus, Job, Settings } from '@shared/types'
+import { hostOf, siteById, siteForUrl } from '@shared/accounts'
 import { categoryOf } from '@shared/formats'
 import { isUrl } from '@shared/ytdlp'
 import { resolveTheme } from '@shared/themes'
@@ -29,8 +30,23 @@ export interface Playing {
   audio: boolean
 }
 
+export interface Ask {
+  title: string
+  body: string
+  /** The first action marked primary is the default. */
+  actions: { id: string; label: string; primary?: boolean }[]
+}
+
 interface State {
   page: Page
+  accounts: AccountsState | null
+  dialog: Ask | null
+  /** Show a question; resolves with the chosen action id, or null when dismissed. */
+  ask(q: Ask): Promise<string | null>
+  answer(id: string | null): void
+  refreshAccounts(): Promise<void>
+  /** Sign in to the account a link needs (or a site id / address). Resolves true when signed in. */
+  signInFor(target: string): Promise<boolean>
   jobs: Job[]
   settings: Settings | null
   engine: EngineStatus | null
@@ -53,8 +69,47 @@ let toastId = 0
 let lastClip = ''
 const DAY = 86_400_000
 
+let resolver: ((id: string | null) => void) | null = null
+
 export const useStore = create<State>((set, get) => ({
   page: 'download',
+  accounts: null,
+  dialog: null,
+  ask(q) {
+    resolver?.(null)
+    return new Promise((resolve) => {
+      resolver = resolve
+      set({ dialog: q })
+    })
+  },
+  answer(id) {
+    resolver?.(id)
+    resolver = null
+    set({ dialog: null })
+  },
+  async refreshAccounts() {
+    try {
+      set({ accounts: await window.api.accounts.list() })
+    } catch {
+      /* not available */
+    }
+  },
+  async signInFor(target) {
+    const site = siteForUrl(target) ?? siteById(target)
+    const host = site ? null : hostOf(target)
+    if (!site && !host) return false
+    try {
+      // A custom site is opened at the address the link came from (keeps any port).
+      const accounts = await window.api.accounts.signIn(site ? site.id : /^https?:\/\//i.test(target) ? `${new URL(target).origin}/` : `https://${host}/`)
+      set({ accounts, settings: await window.api.settings.get() })
+      const entry = accounts.sites.find((s) => (site ? s.id === site.id : s.name === host))
+      if (entry?.signedIn) get().toast(`Signed in to ${entry.name}`, 'ok')
+      return !!entry?.signedIn
+    } catch (e) {
+      get().toast(errText(e), 'bad')
+      return false
+    }
+  },
   jobs: [],
   settings: null,
   engine: null,
@@ -72,6 +127,7 @@ export const useStore = create<State>((set, get) => ({
     set({ settings, jobs })
     applyTheme(settings.theme, settings.reduceMotion)
     await get().refreshEngine()
+    void get().refreshAccounts()
     void keepEngineFresh(get)
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
       const s = get().settings

@@ -8,6 +8,10 @@ import { getSettings } from './settings'
 
 export interface JobContext {
   signal: AbortSignal
+  /** Register what to do when the user asks to stop a live recording and keep it. */
+  onStop(handler: () => void): void
+  /** Whether the user asked to stop and keep. */
+  stopping(): boolean
   update(patch: Partial<Pick<Job, 'progress' | 'stage' | 'speed' | 'eta' | 'title' | 'subtitle' | 'thumbnail'>>): void
 }
 
@@ -17,6 +21,7 @@ interface Entry {
   job: Job
   runner?: Runner
   abort: AbortController
+  onStop?: () => void
 }
 
 const entries: Entry[] = []
@@ -58,7 +63,7 @@ function broadcast(now = false): void {
 }
 
 export function addJob(
-  init: { kind: JobKind; title: string; subtitle?: string; thumbnail?: string; retryable?: boolean },
+  init: { kind: JobKind; title: string; subtitle?: string; thumbnail?: string; retryable?: boolean; url?: string; live?: boolean },
   runner: Runner
 ): string {
   const job: Job = {
@@ -88,9 +93,14 @@ function start(entry: Entry): void {
   const { job } = entry
   running++
   job.status = 'running'
+  job.startedAt = Date.now()
   broadcast(true)
   const ctx: JobContext = {
     signal: entry.abort.signal,
+    onStop(handler) {
+      entry.onStop = handler
+    },
+    stopping: () => !!job.stopping,
     update(patch) {
       if (job.status !== 'running') return
       Object.assign(job, patch)
@@ -114,7 +124,9 @@ function start(entry: Entry): void {
       running--
       job.finishedAt = Date.now()
       job.speed = job.eta = job.stage = undefined
+      job.stopping = undefined
       entry.runner = undefined
+      entry.onStop = undefined
       persist()
       broadcast(true)
       pump()
@@ -131,6 +143,16 @@ export function cancelJob(id: string): void {
     persist()
     broadcast(true)
   } else if (e.job.status === 'running') e.abort.abort()
+}
+
+/** Stop a live recording early and keep what was recorded. */
+export function stopJob(id: string): void {
+  const e = entries.find((x) => x.job.id === id)
+  if (!e || e.job.status !== 'running' || !e.onStop || e.job.stopping) return
+  e.job.stopping = true
+  e.job.stage = 'Stopping and saving'
+  broadcast(true)
+  e.onStop()
 }
 
 export function removeJob(id: string): void {

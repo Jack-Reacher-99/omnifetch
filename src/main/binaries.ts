@@ -33,6 +33,9 @@ function bundled(name: string): string | null {
 let ffmpegCache: string | null | undefined
 export function ffmpegPath(): string | null {
   if (ffmpegCache !== undefined) return ffmpegCache
+  // The bundled Linux build cannot read MPEG-TS (live streams, .ts files) on some machines,
+  // so an installed FFmpeg is preferred there. Other systems use the bundled one.
+  if (process.platform === 'linux') return (ffmpegCache = onPath('ffmpeg') ?? bundled('ffmpeg'))
   return (ffmpegCache = bundled('ffmpeg') ?? onPath('ffmpeg'))
 }
 

@@ -26,6 +26,8 @@ function defaults(): Settings {
     skipDownloaded: false,
     extraArgs: '',
     autoUpdateEngine: true,
+    allowAdult: false,
+    customSites: [],
     engineUpdatedAt: 0,
     notify: true,
     clipboardWatch: true,

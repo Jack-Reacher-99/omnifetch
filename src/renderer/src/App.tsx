@@ -9,6 +9,7 @@ import Convert from './pages/Convert'
 import Activity from './pages/Activity'
 import Settings from './pages/Settings'
 import Player from './components/Player'
+import Dialog from './components/Dialog'
 
 type Icon = typeof ActivityIcon
 const NAV: { id: Page; label: string; icon: Icon }[] = [
@@ -39,11 +40,12 @@ function StatusLcd() {
   const engine = useStore((s) => s.engine)
   const running = jobs.filter((j) => j.status === 'running')
   const queued = jobs.filter((j) => j.status === 'queued').length
-  const avg = running.length ? running.reduce((n, j) => n + Math.max(0, j.progress), 0) / running.length : 0
+  const timed = running.filter((j) => !j.live)
+  const avg = timed.length ? timed.reduce((n, j) => n + Math.max(0, j.progress), 0) / timed.length : 0
   let text = 'READY'
   if (!engine) text = 'STARTING UP'
   else if (!engine.ytdlp) text = 'ENGINE NOT INSTALLED'
-  else if (running.length) text = `REC ${String(running.length).padStart(2, '0')} · ${avg.toFixed(0).padStart(2, '0')}%${queued ? ` · ${queued} QUEUED` : ''}`
+  else if (running.length) text = `REC ${String(running.length).padStart(2, '0')} · ${timed.length ? `${avg.toFixed(0).padStart(2, '0')}%` : 'LIVE'}${queued ? ` · ${queued} QUEUED` : ''}`
   else if (queued) text = `${queued} QUEUED`
   return (
     <div className="lcd flex h-10 items-center gap-3 px-3 text-xs" role="status" aria-live="off">
@@ -147,6 +149,7 @@ export default function App() {
         </div>
       </div>
       <Player />
+      <Dialog />
     </MotionConfig>
   )
 }
