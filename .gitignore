@@ -9,3 +9,9 @@ resources/bin/*
 
 # Android web build
 dist-mobile
+
+# Website
+dist-web
+dist-server
+server-data
+.env

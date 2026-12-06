@@ -9,7 +9,11 @@ import './index.css'
 
 async function boot() {
   // Electron's preload script provides window.api. Without it we are inside the Android app.
-  if (!window.api) {
+  if (!window.api && __TARGET__ === 'web') {
+    const { createWebApi } = await import('./webApi')
+    window.api = createWebApi()
+    document.documentElement.classList.add('web')
+  } else if (!window.api) {
     const { createMobileApi, onSharedText } = await import('./mobileApi')
     window.api = createMobileApi()
     document.documentElement.classList.add('mobile')

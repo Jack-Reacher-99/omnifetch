@@ -15,6 +15,6 @@ export default defineConfig({
   renderer: {
     resolve: { alias: { '@': resolve('src/renderer/src'), '@shared': resolve('src/shared') } },
     plugins: [react()],
-    define: { __APP_VERSION__: JSON.stringify(pkg.version) }
+    define: { __APP_VERSION__: JSON.stringify(pkg.version), __TARGET__: JSON.stringify('desktop') }
   }
 })

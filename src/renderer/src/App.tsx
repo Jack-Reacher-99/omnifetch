@@ -1,7 +1,7 @@
 import { ReactNode, useEffect } from 'react'
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import { Activity as ActivityIcon, ArrowDownToLine, FileOutput, Scissors, Settings as SettingsIcon } from 'lucide-react'
-import { Page, isMobile, useStore } from './store'
+import { Page, isLite, isMobile, useStore } from './store'
 import { Vu } from './components/ui'
 import Download from './pages/Download'
 import Split from './pages/Split'
@@ -62,7 +62,8 @@ export default function App() {
   useEffect(() => void init(), [init])
   if (!settings) return null
   const mobile = isMobile()
-  const nav = mobile ? NAV.filter((n) => n.id !== 'split' && n.id !== 'convert') : NAV
+  const lite = isLite()
+  const nav = lite ? NAV.filter((n) => n.id !== 'split' && n.id !== 'convert') : NAV
   const active = jobs.filter((j) => j.status === 'running' || j.status === 'queued').length
 
   return (
@@ -73,10 +74,10 @@ export default function App() {
             <motion.div whileHover={{ rotate: -10 }} whileTap={{ y: 4 }} className="grid h-11 w-11 place-items-center rounded-xl border-2 border-edge bg-accent text-onaccent" style={{ boxShadow: '0 4px 0 rgb(var(--edge))' }}>
               <ArrowDownToLine className="h-5 w-5" strokeWidth={3} />
             </motion.div>
-            <div>
+            <a href={__TARGET__ === 'web' ? '/' : undefined} className="block">
               <p className="font-display text-xl font-extrabold leading-none">Omni<span className="text-accent">Fetch</span></p>
-              <p className="mt-1 font-mono text-[9.5px] font-bold uppercase tracking-[0.16em] text-mute">Media deck · mk II</p>
-            </div>
+              <p className="mt-1 font-mono text-[9.5px] font-bold uppercase tracking-[0.16em] text-mute">{__TARGET__ === 'web' ? 'Web deck · online' : 'Media deck · mk II'}</p>
+            </a>
           </div>
           <StatusLcd />
           <nav className="mt-4 flex flex-1 flex-col gap-2.5">
@@ -107,8 +108,8 @@ export default function App() {
             {mobile && <div className="mb-4"><StatusLcd /></div>}
             {/* Pages stay mounted so in-progress input survives switching tabs. */}
             <Screen active={page === 'download'}><Download /></Screen>
-            {!mobile && <Screen active={page === 'split'}><Split /></Screen>}
-            {!mobile && <Screen active={page === 'convert'}><Convert /></Screen>}
+            {!lite && <Screen active={page === 'split'}><Split /></Screen>}
+            {!lite && <Screen active={page === 'convert'}><Convert /></Screen>}
             <Screen active={page === 'activity'}>{page === 'activity' && <Activity />}</Screen>
             <Screen active={page === 'settings'}>{page === 'settings' && <Settings />}</Screen>
           </div>

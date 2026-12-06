@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { ExternalLink, FolderOpen, X } from 'lucide-react'
-import { isMobile, useStore } from '../store'
+import { Download, ExternalLink, FolderOpen, X } from 'lucide-react'
+import { isMobile, isWeb, useStore } from '../store'
 import { Cassette, EASE } from './ui'
 
 /** Plays a finished download inside the app, with a way out to other players. */
@@ -43,8 +43,10 @@ export default function Player() {
           >
             <div className="flex items-center gap-3 px-4 py-3">
               <p className="min-w-0 flex-1 truncate font-display font-semibold" title={playing.name}>{playing.title}</p>
-              {!isMobile() && (
-                <button className="btn-ghost !h-9 !px-2.5" title="Show in folder" aria-label="Show in folder" onClick={() => window.api.shell.reveal(playing.path)}><FolderOpen className="h-4 w-4" /></button>
+              {isWeb() ? (
+                <button className="btn-ghost !h-9 !px-2.5" title="Save to my device" aria-label="Save to my device" onClick={() => window.api.shell.reveal(playing.path)}><Download className="h-4 w-4" /></button>
+              ) : (
+                !isMobile() && <button className="btn-ghost !h-9 !px-2.5" title="Show in folder" aria-label="Show in folder" onClick={() => window.api.shell.reveal(playing.path)}><FolderOpen className="h-4 w-4" /></button>
               )}
               <button className="btn-ghost !h-9 !px-2.5" title="Open in another app" aria-label="Open in another app" onClick={() => window.api.shell.open(playing.path)}><ExternalLink className="h-4 w-4" /></button>
               <button className="btn-ghost !h-9 !px-2.5" title="Close" aria-label="Close player" onClick={close}><X className="h-4 w-4" /></button>

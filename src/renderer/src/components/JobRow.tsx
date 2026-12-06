@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import { motion } from 'motion/react'
-import { AlertCircle, FolderOpen, KeyRound, Play, RotateCw, Square, Trash2, X } from 'lucide-react'
+import { AlertCircle, Download, FolderOpen, KeyRound, Play, RotateCw, Square, Trash2, X } from 'lucide-react'
 import type { Job } from '@shared/types'
 import { signInHint } from '@shared/accounts'
 import { fmtTime } from '@shared/formats'
-import { isMobile, useStore } from '../store'
+import { isMobile, isWeb, useStore } from '../store'
 import { Cassette, Progress } from './ui'
 
 const KIND = { download: 'DL', convert: 'CONV', split: 'CUT' }
@@ -33,7 +33,7 @@ export function JobRow({ job }: { job: Job }) {
   // Before the first bytes arrive (connecting, or waiting for a scheduled start) nothing is being recorded yet.
   const standby = recording && !job.stopping && !job.stage?.startsWith('Recording')
   const now = useTick(!!recording)
-  const hint = job.status === 'error' && job.url ? signInHint(job.error) : null
+  const hint = job.status === 'error' && job.url && !isWeb() ? signInHint(job.error) : null
   return (
     <motion.div
       layout
@@ -88,7 +88,11 @@ export function JobRow({ job }: { job: Job }) {
         {job.status === 'done' && first && (
           <>
             <button className="btn-ghost !px-2.5" title="Play" aria-label="Play" onClick={() => useStore.getState().play(job)}><Play className="h-4 w-4" /></button>
-            {!isMobile() && <button className="btn-ghost !px-2.5" title="Show in folder" aria-label="Show in folder" onClick={() => window.api.shell.reveal(first)}><FolderOpen className="h-4 w-4" /></button>}
+            {isWeb() ? (
+              <button className="btn-ghost !px-2.5" title="Save to my device" aria-label="Save to my device" onClick={() => job.outputs.forEach((o) => window.api.shell.reveal(o))}><Download className="h-4 w-4" /></button>
+            ) : (
+              !isMobile() && <button className="btn-ghost !px-2.5" title="Show in folder" aria-label="Show in folder" onClick={() => window.api.shell.reveal(first)}><FolderOpen className="h-4 w-4" /></button>
+            )}
           </>
         )}
         {hint && (

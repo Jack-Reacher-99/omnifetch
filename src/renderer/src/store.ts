@@ -13,6 +13,10 @@ declare global {
 
 /** True inside the Android app, where only downloading is available. */
 export const isMobile = () => window.api.util.platform === 'android'
+/** True in the browser version, where the server does the downloading. */
+export const isWeb = () => window.api.util.platform === 'web'
+/** Only downloading is available (Android and the web): no local file tools. */
+export const isLite = () => isMobile() || isWeb()
 
 export type Page = 'download' | 'split' | 'convert' | 'activity' | 'settings'
 
@@ -133,7 +137,7 @@ export const useStore = create<State>((set, get) => ({
       const s = get().settings
       if (s) applyTheme(s.theme, s.reduceMotion)
     })
-    if (!isMobile()) {
+    if (!isLite()) {
       const check = () => void checkClipboard(get, set)
       window.addEventListener('focus', check)
       check()
@@ -173,7 +177,7 @@ function announce(before: Job[], after: Job[], get: Get): void {
     if (j.status !== 'done' && j.status !== 'error') continue
     const ok = j.status === 'done'
     if (get().page !== 'activity') get().toast(ok ? `Finished: ${j.title}` : `Failed: ${j.title}`, ok ? 'ok' : 'bad')
-    if (get().settings?.notify && !isMobile() && !document.hasFocus() && 'Notification' in window) {
+    if (get().settings?.notify && !isLite() && !document.hasFocus() && 'Notification' in window) {
       try {
         new Notification(ok ? 'Download finished' : 'Download failed', { body: j.title, silent: !ok })
       } catch {

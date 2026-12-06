@@ -1,0 +1,11 @@
+node_modules
+out
+dist
+release
+dist-web
+dist-server
+dist-mobile
+server-data
+android
+resources/bin/*
+.git

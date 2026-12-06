@@ -72,6 +72,7 @@ const defaults: Settings = {
   autoUpdateEngine: true,
   allowAdult: false,
   customSites: [],
+  autoSave: false,
   engineUpdatedAt: 0,
   notify: false,
   clipboardWatch: false,

@@ -47,6 +47,10 @@ The interface is styled as a tape deck: keys that press down, an LCD status disp
 - Sites change frequently. If downloads stop working, use **Settings → Engines → Update** to get the newest yt-dlp.
 - Only download content you own, that is freely licensed, or that you have permission to save.
 
+**Website**
+- A homepage with downloads for every platform, and a web version of the downloader: visitors paste a link, the server fetches it, the browser saves it.
+- Runs on any small server with Docker; HTTPS for your domain is set up automatically. See [deploy/HOSTING.md](deploy/HOSTING.md).
+
 ## Install
 
 Download the installer for your system from the **Releases** page of this repository:

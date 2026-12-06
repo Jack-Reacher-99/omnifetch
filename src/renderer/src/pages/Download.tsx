@@ -8,7 +8,7 @@ import type { DownloadOptions, DownloadRequest, LiveState, MediaInfo } from '@sh
 import { signInHint, siteForUrl } from '@shared/accounts'
 import { AUDIO_BITRATES, DOWNLOAD_AUDIO_FORMATS, QUALITIES, VIDEO_FORMATS, fmtTime, parseTime } from '@shared/formats'
 import { NATIVE_AUDIO_FORMATS, NATIVE_VIDEO_FORMATS, SPONSOR_CATEGORIES, isUrl, liveLabel } from '@shared/ytdlp'
-import { errText, isMobile, useStore } from '../store'
+import { errText, isLite, isMobile, isWeb, useStore } from '../store'
 import { Accordion, EASE, Field, Pill, Reveal, Segmented } from '../components/ui'
 import { JobRow } from '../components/JobRow'
 
@@ -68,8 +68,9 @@ function Badges({ item, startsAt }: { item: Item; startsAt?: number }) {
 export default function Download() {
   const { engine, jobs, settings, go, toast, refreshEngine, shared, clip, saveSettings, ask, signInFor } = useStore()
   const mobile = isMobile()
-  const videoFormats = mobile ? NATIVE_VIDEO_FORMATS : VIDEO_DL
-  const audioFormats = mobile ? NATIVE_AUDIO_FORMATS : DOWNLOAD_AUDIO_FORMATS
+  const web = isWeb()
+  const videoFormats = isLite() ? NATIVE_VIDEO_FORMATS : VIDEO_DL
+  const audioFormats = isLite() ? NATIVE_AUDIO_FORMATS : DOWNLOAD_AUDIO_FORMATS
 
   const [text, setText] = useState('')
   const [sources, setSources] = useState<Source[]>([])
@@ -152,6 +153,16 @@ export default function Download() {
     patchSource(src.key, { status: 'ready', items: [{ id: '0', url: src.input, title: src.input }] })
     setPicked((p) => new Set(p).add(`${src.key}:0`))
   }
+
+  // A link pasted on the homepage arrives as /app?add=… (web version).
+  useEffect(() => {
+    if (!web) return
+    const q = new URLSearchParams(location.search).get('add')
+    if (!q) return
+    history.replaceState(null, '', '/app')
+    add(q)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   // Links shared from another app (Android) or noticed on the clipboard are added straight away.
   useEffect(() => {
@@ -274,7 +285,16 @@ export default function Download() {
       </Reveal>
 
       <AnimatePresence>
-        {engine && !engine.ytdlp && (
+        {engine && !engine.ytdlp && web && (
+          <Reveal className="card mt-5 flex items-center gap-3 !border-accent/50 p-4">
+            <AlertTriangle className="h-5 w-5 shrink-0 text-accent3" />
+            <div className="flex-1">
+              <p className="font-semibold">The download service is not reachable right now</p>
+              <p className="text-xs text-mute">Please try again in a moment, or use the OmniFetch app.</p>
+            </div>
+          </Reveal>
+        )}
+        {engine && !engine.ytdlp && !web && (
           <Reveal className="card mt-5 flex items-center gap-3 !border-accent/50 p-4">
             <AlertTriangle className="h-5 w-5 shrink-0 text-accent3" />
             <div className="flex-1">
@@ -413,7 +433,9 @@ export default function Download() {
                           <p className="mt-0.5 line-clamp-2 select-text text-xs text-bad">{src.error}</p>
                           {signInHint(src.error) && isUrl(src.input) && (
                             <p className="mt-1.5 text-xs text-mute">
-                              {signInHint(src.error) === 'age'
+                              {web
+                                ? 'This needs a signed-in account. The web version never asks for your sign-ins, so download it with the OmniFetch app.'
+                                : signInHint(src.error) === 'age'
                                 ? 'This video is age-restricted. Sign in with an account that is 18 or older to download it.'
                                 : signInHint(src.error) === 'bot'
                                   ? 'The site wants to be sure you are a person. Signing in usually fixes this.'
@@ -422,7 +444,10 @@ export default function Download() {
                           )}
                         </div>
                         <div className="flex w-full flex-wrap items-center justify-end gap-2 md:w-auto">
-                        {signInHint(src.error) && isUrl(src.input) && (
+                        {signInHint(src.error) && isUrl(src.input) && web && (
+                          <a className="btn-primary !h-9 !px-3 text-xs" href="/#download" target="_blank" rel="noopener"><KeyRound className="h-3.5 w-3.5" /> Get the app to sign in</a>
+                        )}
+                        {signInHint(src.error) && isUrl(src.input) && !web && (
                           <button className="btn-primary !h-9 !px-3 text-xs" onClick={async () => { if (await signInFor(src.input)) void resolve(src) }}>
                             <KeyRound className="h-3.5 w-3.5" /> Sign in{siteForUrl(src.input) ? ` to ${siteForUrl(src.input)!.name}` : ''}
                           </button>
@@ -509,7 +534,7 @@ export default function Download() {
                 { value: 'audio' as const, label: <><Music className="h-4 w-4" /> Audio</> }
               ]}
             />
-            {mobile ? (
+            {mobile || web ? (
               <span className="flex min-w-0 items-center gap-1.5 text-xs text-mute"><FolderOpen className="h-4 w-4 shrink-0" /> <span className="truncate">{settings?.outputDir}</span></span>
             ) : (
               <button className="btn-ghost max-w-[55%] !h-9" title="Choose where to save" onClick={async () => { const f = await window.api.dialog.pickFolder(); if (f) setFolder(f) }}>
@@ -688,7 +713,7 @@ export default function Download() {
                     </div>
                   )}
                 </div>
-                <p className="text-xs text-mute">Speed limit, proxy, sign-in cookies, file names and other download behaviour are in <button className="text-accent underline" onClick={() => go('settings')}>Settings</button>.</p>
+                {!web && <p className="text-xs text-mute">Speed limit, proxy, sign-in cookies, file names and other download behaviour are in <button className="text-accent underline" onClick={() => go('settings')}>Settings</button>.</p>}
               </div>
             </Accordion>
           </div>

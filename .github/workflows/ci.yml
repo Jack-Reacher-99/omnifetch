@@ -16,3 +16,21 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run build
+      - name: Build the website and its server
+        run: npm run build:web && npm run build:server
+
+  website-image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the website's Docker image
+        run: docker build -t omnifetch-web .
+      - name: Start it and check it answers
+        run: |
+          docker run -d --name web -p 8080:8080 omnifetch-web
+          for i in $(seq 1 30); do curl -fs http://127.0.0.1:8080/healthz && break; sleep 2; done
+          curl -fs http://127.0.0.1:8080/ > /dev/null
+          curl -fs http://127.0.0.1:8080/app > /dev/null
+          curl -fs http://127.0.0.1:8080/api/status
+          docker exec web /opt/ytdlp/bin/yt-dlp --version
+          docker exec web ffmpeg -version | head -1

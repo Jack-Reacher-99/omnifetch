@@ -102,6 +102,8 @@ export interface Settings {
   allowAdult: boolean
   /** hosts the user signed in to that are not in the built-in list */
   customSites: string[]
+  /** web version: save finished files to the device straight away */
+  autoSave: boolean
   libreOfficePath: string
   downloadOptions: DownloadOptions
 }

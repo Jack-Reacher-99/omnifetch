@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { AnimatePresence } from 'motion/react'
 import { Search, Trash2, XCircle } from 'lucide-react'
 import type { JobKind } from '@shared/types'
-import { isMobile, useStore } from '../store'
+import { isLite, useStore } from '../store'
 import { Cassette, PageHeader, Reveal, Segmented } from '../components/ui'
 import { JobRow } from '../components/JobRow'
 
@@ -36,7 +36,7 @@ export default function Activity() {
         }
       />
       <div className="flex flex-wrap items-center gap-3">
-        {!isMobile() && (
+        {!isLite() && (
           <Segmented<Filter>
             value={filter}
             onChange={setFilter}

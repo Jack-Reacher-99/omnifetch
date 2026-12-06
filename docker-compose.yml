@@ -1,0 +1,35 @@
+# Runs the OmniFetch website on your own server, with HTTPS.
+#   1. Point your domain's A record (and www) at the server's IP address.
+#   2. Copy deploy/.env.example to .env and adjust it.
+#   3. docker compose up -d --build
+services:
+  omnifetch:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - omnifetch-data:/data
+    # Not published to the internet directly; Caddy sits in front.
+    expose:
+      - "8080"
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN:-sydicate99.com}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - omnifetch
+
+volumes:
+  omnifetch-data:
+  caddy-data:
+  caddy-config:
