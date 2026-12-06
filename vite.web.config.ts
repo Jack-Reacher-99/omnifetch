@@ -9,7 +9,7 @@ export default defineConfig({
   base: '/',
   resolve: { alias: { '@': resolve('src/renderer/src'), '@shared': resolve('src/shared') } },
   plugins: [react()],
-  define: { __APP_VERSION__: JSON.stringify(pkg.version), __TARGET__: JSON.stringify('web') },
+  define: { __APP_VERSION__: JSON.stringify(pkg.version), __TARGET__: JSON.stringify('web'), __STATIC__: 'false' },
   build: {
     outDir: resolve('dist-web'),
     emptyOutDir: true,

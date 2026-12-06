@@ -9,6 +9,9 @@ import { Cassette, Reveal, Vu } from '../components/ui'
 
 interface Asset { name: string; url: string; size: number }
 interface Release { tag: string; name: string; publishedAt: string; page: string; assets: Asset[] }
+/** True on the static GitHub Pages build: no server, so no web downloader. */
+const STATIC = __STATIC__
+
 type Os = 'windows' | 'mac' | 'linux' | 'android' | 'ios' | 'other'
 
 const SITES = ['YouTube', 'Instagram', 'TikTok', 'Facebook', 'X / Twitter', 'Vimeo', 'SoundCloud', 'Twitch', 'Reddit', 'Dailymotion', 'Bilibili', 'Bandcamp']
@@ -94,12 +97,30 @@ const FAQ = [
   ['What may I download?', 'Only things you own, that are freely licensed, or that you have permission to save. See the terms of use.']
 ]
 
+const FAQ_STATIC = [
+  ['Is it free?', 'Yes. OmniFetch is free and open source, with no account, no ads and no limits.'],
+  ['Where do my files go?', 'Straight to your own computer or phone. Nothing is uploaded anywhere.'],
+  ['Why does a video not download?', 'Sites change often: use Settings → Engines → Update in the app to get the newest engine. Some videos need a signed-in account (age-restricted, private or members-only); the app lets you sign in.'],
+  ['Is there an iPhone app?', 'Apple does not allow apps like this in the App Store.'],
+  ['What may I download?', 'Only things you own, that are freely licensed, or that you have permission to save. See the terms of use.']
+]
+
 function Downloads({ os }: { os: Os }) {
   const [rel, setRel] = useState<Release | null>(null)
   const [failed, setFailed] = useState(false)
   useEffect(() => {
-    fetch('/api/releases')
-      .then((r) => (r.ok ? r.json() : Promise.reject()))
+    const load: Promise<Release> = STATIC
+      ? fetch('https://api.github.com/repos/Jack-Reacher-99/omnifetch/releases/latest', { headers: { accept: 'application/vnd.github+json' } })
+          .then((r) => (r.ok ? r.json() : Promise.reject()))
+          .then((j: { tag_name: string; name: string; published_at: string; html_url: string; assets: { name: string; browser_download_url: string; size: number }[] }) => ({
+            tag: j.tag_name,
+            name: j.name || j.tag_name,
+            publishedAt: j.published_at,
+            page: j.html_url,
+            assets: j.assets.map((a) => ({ name: a.name, url: a.browser_download_url, size: a.size }))
+          }))
+      : fetch('/api/releases').then((r) => (r.ok ? r.json() : Promise.reject()))
+    load
       .then(setRel)
       .catch(() => setFailed(true))
   }, [])
@@ -161,13 +182,13 @@ function Terms({ contact }: { contact: string }) {
           <h2 className="mb-1 text-2xl font-extrabold">Using OmniFetch</h2>
           <p>OmniFetch is a free tool for saving copies of media for personal use. Only download content you own, that is freely licensed, or that you have permission to save, and follow the terms of the sites you use and the copyright laws where you live. Do not use the service to infringe anyone’s rights, to break the law, or to overload it with automated requests.</p>
         </section>
-        <section>
+        {!STATIC && <section>
           <h2 className="mb-1 text-2xl font-extrabold">How the web version handles files</h2>
           <p>When you start a download on this website, our server fetches the file from the link you gave and offers it to your browser. Files are visible only to you, are not published or indexed, and are deleted automatically within about an hour. The service stores no copies of media beyond that.</p>
-        </section>
+        </section>}
         <section>
           <h2 className="mb-1 text-2xl font-extrabold">Privacy</h2>
-          <p>There are no accounts, ads or tracking. A single cookie keeps your own downloads separate from other visitors’. The web version never asks for passwords or sign-ins to other sites. Like any website, the server may briefly log technical information such as IP addresses to protect against abuse.</p>
+          <p>{STATIC ? 'There are no accounts, ads, cookies or tracking on this website. The apps run on your own device and send nothing to us.' : 'There are no accounts, ads or tracking. A single cookie keeps your own downloads separate from other visitors’. The web version never asks for passwords or sign-ins to other sites. Like any website, the server may briefly log technical information such as IP addresses to protect against abuse.'}</p>
         </section>
         <section>
           <h2 className="mb-1 text-2xl font-extrabold">Copyright concerns</h2>
@@ -192,6 +213,7 @@ export default function Landing() {
   const [contact, setContact] = useState('')
   const terms = location.pathname === '/terms'
   useEffect(() => {
+    if (STATIC) return
     fetch('/api/status')
       .then((r) => r.json())
       .then((s: { contact?: string }) => setContact(s.contact ?? ''))
@@ -217,7 +239,11 @@ export default function Landing() {
             <a href="/#download" className="btn-ghost">Download</a>
             <a href="/#faq" className="btn-ghost">FAQ</a>
           </nav>
-          <Key href="/app" primary className="ml-auto sm:ml-2">Open web app <ArrowRight className="h-4 w-4" /></Key>
+          {STATIC ? (
+            <Key href="/#download" primary className="ml-auto sm:ml-2">Get the app <ArrowRight className="h-4 w-4" /></Key>
+          ) : (
+            <Key href="/app" primary className="ml-auto sm:ml-2">Open web app <ArrowRight className="h-4 w-4" /></Key>
+          )}
         </div>
       </header>
 
@@ -234,10 +260,12 @@ export default function Landing() {
                   Grab <span className="relative inline-block text-accent">anything<motion.span className="absolute -bottom-1 left-0 h-2.5 rounded-full bg-accent2" initial={{ width: 0 }} animate={{ width: '100%' }} transition={{ delay: 0.4, duration: 0.6 }} /></span>.
                 </h1>
                 <p className="mt-5 max-w-lg text-lg text-mute">
-                  Download video and audio from YouTube, Instagram, TikTok and 1,000+ sites — right here in your browser, or with the free app for Windows, Mac, Linux and Android.
+                  {STATIC
+                    ? 'Download video and audio from YouTube, Instagram, TikTok and 1,000+ sites with the free app for Windows, Mac, Linux and Android.'
+                    : 'Download video and audio from YouTube, Instagram, TikTok and 1,000+ sites — right here in your browser, or with the free app for Windows, Mac, Linux and Android.'}
                 </p>
               </Reveal>
-              <Reveal i={1}>
+              {!STATIC && <Reveal i={1}>
                 <form onSubmit={start} className="halo card mt-7 flex flex-wrap gap-2 p-2">
                   <div className="relative min-w-0 flex-1 basis-60">
                     <Link2 className="pointer-events-none absolute left-3.5 top-3.5 h-5 w-5 text-mute" />
@@ -251,7 +279,7 @@ export default function Landing() {
                   </div>
                   <button className="btn-primary !h-12 flex-1 !px-6 sm:flex-none"><ArrowDownToLine className="h-4 w-4" /> Download</button>
                 </form>
-              </Reveal>
+              </Reveal>}
               <Reveal i={2} className="mt-5 flex flex-wrap gap-2.5">
                 <Key href="/#download"><MonitorDown className="h-4 w-4" /> Get the app</Key>
                 <Key href="/#features"><Layers className="h-4 w-4" /> What it can do</Key>
@@ -270,7 +298,7 @@ export default function Landing() {
           {/* -------------------------------------------------------- features */}
           <section id="features" className="mx-auto max-w-6xl scroll-mt-20 px-4 pb-16">
             <h2 className="text-5xl font-extrabold">Everything in one deck.</h2>
-            <p className="mt-2 max-w-xl text-mute">The web version handles everyday downloads. The apps add sign-in, trimming, conversion and big files.</p>
+            <p className="mt-2 max-w-xl text-mute">{STATIC ? 'Everything runs on your own device: downloads, sign-in, trimming, conversion and big files.' : 'The web version handles everyday downloads. The apps add sign-in, trimming, conversion and big files.'}</p>
             <div className="mt-7 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {FEATURES.map((f, i) => (
                 <Reveal key={f.title} i={i % 4} className="card flex flex-col p-5">
@@ -280,7 +308,7 @@ export default function Landing() {
                   <h3 className="text-2xl font-extrabold leading-tight">{f.title}</h3>
                   <p className="mt-1.5 flex-1 text-sm text-mute">{f.text}</p>
                   <div className="mt-4 flex gap-1.5">
-                    {(['Web', 'Apps'] as const).map((w) => (
+                    {(STATIC ? (['Apps'] as const) : (['Web', 'Apps'] as const)).map((w) => (
                       <span key={w} className={`chip ${f.where.includes(w) ? '!border-edge !bg-ok !text-panel' : 'line-through opacity-50'}`}>{w}</span>
                     ))}
                   </div>
@@ -299,7 +327,7 @@ export default function Landing() {
               </div>
               {os === 'ios' && (
                 <p className="card mt-5 p-4 text-sm">
-                  <b>On iPhone or iPad?</b> Apple doesn’t allow downloader apps, so use the <a href="/app" className="font-semibold text-accent underline">web version</a> in Safari.
+                  <b>On iPhone or iPad?</b> Apple doesn’t allow downloader apps{STATIC ? ', so OmniFetch isn’t available there yet.' : <>, so use the <a href="/app" className="font-semibold text-accent underline">web version</a> in Safari.</>}
                 </p>
               )}
             </div>
@@ -309,7 +337,7 @@ export default function Landing() {
           <section id="faq" className="mx-auto max-w-3xl scroll-mt-20 px-4 py-16">
             <h2 className="text-5xl font-extrabold">Questions.</h2>
             <div className="mt-6 flex flex-col gap-3">
-              {FAQ.map(([q, a]) => (
+              {(STATIC ? FAQ_STATIC : FAQ).map(([q, a]) => (
                 <details key={q} className="card group p-4 [&_summary::-webkit-details-marker]:hidden">
                   <summary className="flex cursor-pointer list-none items-center gap-3 text-lg font-bold">
                     <span className="led group-open:!bg-accent" />

@@ -17,6 +17,7 @@
     "build:mobile": "vite build --config vite.mobile.config.ts",
     "android:sync": "npm run build:mobile && cap sync android",
     "build:web": "vite build --config vite.web.config.ts",
+    "build:pages": "vite build --config vite.pages.config.ts && node -e \"const f=require('fs');f.renameSync('dist-pages/landing.html','dist-pages/index.html');f.copyFileSync('dist-pages/index.html','dist-pages/404.html');f.writeFileSync('dist-pages/CNAME','omnifetch.sydicate99.com\\n')\"",
     "build:server": "esbuild src/server/index.ts --bundle --platform=node --target=node22 --format=esm --outfile=dist-server/server.mjs --log-level=warning",
     "start:server": "node dist-server/server.mjs"
   },
